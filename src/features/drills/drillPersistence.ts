@@ -3,6 +3,7 @@ import { createBenchmarkResult } from "@/features/benchmarks/benchmarkPersistenc
 import type { BenchmarkId } from "@/features/benchmarks/benchmarkTypes";
 import { normalizeTimingAccommodation } from "@/features/timing/timingAccommodation";
 import { assertSessionToken } from "@/lib/storage/storageCoordination";
+import { storedResponseId } from "@/features/drills/responseIdentity";
 import type { DrillSession, DrillSettings, Question } from "@/lib/domain";
 import type {
   AppStorage,
@@ -156,8 +157,9 @@ export async function persistCompletedDrillSession(options: PersistCompletedDril
     expectedGeneration: expected.generation,
     reads: {
       drill_sessions: [options.session.id],
-      mistake_notebook: [...new Set(reviews.map((review) => review.mistakeId))],
-      retry_schedules: [...new Set(reviews.map((review) => buildRetryScheduleId(review.mistakeId)))],
+      responses: storedResponses.map((response) => response.id),
+      mistake_notebook: [...new Set([...reviews.map((review) => review.mistakeId), ...mistakeRecords.map((mistake) => mistake.id)])],
+      retry_schedules: [...new Set([...reviews.map((review) => buildRetryScheduleId(review.mistakeId)), ...mistakeRecords.map((mistake) => buildRetryScheduleId(mistake.id))])],
       benchmark_results: benchmark === undefined ? [] : [benchmark.id]
     }
   }, (view) => {
@@ -176,6 +178,21 @@ export async function persistCompletedDrillSession(options: PersistCompletedDril
       };
     }
     assertSessionToken(actual, expected);
+    for (const response of storedResponses) {
+      const existing = view.get("responses", response.id);
+      if (existing !== undefined && (existing.sessionId !== response.sessionId || existing.questionId !== response.questionId)) {
+        throw new AppStorageConflictError("session");
+      }
+    }
+    for (const mistake of mistakeRecords) {
+      const existing = view.get("mistake_notebook", mistake.id);
+      const schedule = view.get("retry_schedules", buildRetryScheduleId(mistake.id));
+      if ((existing !== undefined && (existing.sourceSessionId !== mistake.sourceSessionId ||
+          existing.sourceQuestionId !== mistake.sourceQuestionId || existing.sourceResponseId !== mistake.sourceResponseId)) ||
+          (schedule !== undefined && (schedule.sourceType !== "mistake_notebook" || schedule.sourceId !== mistake.id))) {
+        throw new AppStorageConflictError("session");
+      }
+    }
     const reviewRecords = reviews.map((review) => ({
       ...review,
       mistake: view.get("mistake_notebook", review.mistakeId),
@@ -185,9 +202,11 @@ export async function persistCompletedDrillSession(options: PersistCompletedDril
     { storeName: "drill_sessions", type: "put", value: storedSession },
     ...(benchmark === undefined || existingBenchmark !== undefined ? [] : [{ storeName: "benchmark_results" as const, type: "put" as const, value: benchmark }]),
     ...storedResponses.map((value) => ({ storeName: "responses" as const, type: "put" as const, value })),
-    ...mistakeRecords.flatMap((mistake): AppStorageMutation[] => [
+    ...mistakeRecords.flatMap((mistake): AppStorageMutation[] => view.get("mistake_notebook", mistake.id) !== undefined ? [] : [
       { storeName: "mistake_notebook", type: "put", value: mistake },
-      { storeName: "retry_schedules", type: "put", value: createRetryScheduleRecord(mistake) }
+      ...(view.get("retry_schedules", buildRetryScheduleId(mistake.id)) === undefined
+        ? [{ storeName: "retry_schedules" as const, type: "put" as const, value: createRetryScheduleRecord(mistake) }]
+        : [])
     ])
   ];
 
@@ -355,7 +374,7 @@ export function createStoredUserResponses(
 
     return {
       ...response,
-      id: buildStoredResponseId(session.id, response.questionId),
+      id: storedResponseId(session.id, response.questionId),
       sessionId: session.id,
       category: question?.category,
       tags: question?.tags
@@ -466,12 +485,8 @@ function sortableTime(session: StoredDrillSession): number {
   return Date.parse(session.endedAt ?? session.updatedAt ?? session.startedAt);
 }
 
-function buildStoredResponseId(sessionId: string, questionId: string): string {
-  return `${sessionId}:${questionId}`;
-}
-
 function buildMistakeNotebookId(response: StoredUserResponse): string {
-  return `mistake-${response.id}:${response.submittedAt}`;
+  return `mistake:${JSON.stringify([response.id, response.submittedAt])}`;
 }
 
 function buildRetryScheduleId(mistakeId: string): string {

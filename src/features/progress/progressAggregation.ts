@@ -2,6 +2,7 @@ import type { ErrorType, SkillCategory, SkillTag } from "@/lib/domain";
 import type { PracticeRecord } from "@/features/case-practice/practiceTypes";
 import { isStandardComparisonEligible } from "@/features/timing/timingAccommodation";
 import { compareAbsoluteTimestamps } from "@/lib/storage/storedTimestamps";
+import { responseIdentity, responsesByIdentity, storedResponseId } from "@/features/drills/responseIdentity";
 import {
   appStoreIndexNames,
   type AppStorage,
@@ -301,24 +302,31 @@ function collectStoredResponses(
   sessions: readonly StoredDrillSession[],
   storedResponses: readonly StoredUserResponse[]
 ): StoredUserResponse[] {
-  const responsesById = new Map<string, StoredUserResponse>();
+  const responsesByKey = new Map<string, StoredUserResponse>();
+  const storedByPair = responsesByIdentity(storedResponses);
+  const idsByPair = new Map<string, string[]>();
 
   for (const response of storedResponses) {
-    responsesById.set(response.id, response);
+    responsesByKey.set(`stored:${response.id}`, response);
+    const key = responseIdentity(response.sessionId, response.questionId);
+    const ids = idsByPair.get(key) ?? [];
+    ids.push(response.id);
+    idsByPair.set(key, ids);
   }
 
   for (const session of sessions) {
     const questionById = new Map((session.questions ?? []).map((question) => [question.id, question]));
 
     for (const response of session.responses) {
-      const id = `${session.id}:${response.questionId}`;
+      const key = responseIdentity(session.id, response.questionId);
       const question = questionById.get(response.questionId);
-      const existing = responsesById.get(id);
+      const existing = storedByPair.get(key);
+      for (const id of idsByPair.get(key) ?? []) responsesByKey.delete(`stored:${id}`);
 
-      responsesById.set(id, {
+      responsesByKey.set(`embedded:${key}`, {
         ...response,
         ...existing,
-        id,
+        id: existing?.id ?? storedResponseId(session.id, response.questionId),
         sessionId: session.id,
         category: existing?.category ?? question?.category,
         tags: existing?.tags ?? question?.tags
@@ -326,8 +334,8 @@ function collectStoredResponses(
     }
   }
 
-  // Aggregates use response IDs; recency comes from session and benchmark timestamps.
-  return Array.from(responsesById.values());
+  // Keep storage IDs intact; aggregation identity must also work for opaque legacy keys.
+  return Array.from(responsesByKey.values());
 }
 
 function createCategoryPerformance(responses: readonly StoredUserResponse[]): CategoryProgressSummary[] {

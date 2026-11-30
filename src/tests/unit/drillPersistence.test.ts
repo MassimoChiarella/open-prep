@@ -252,7 +252,7 @@ describe("drill persistence", () => {
       rawInput: "0",
       retryCount: 0,
       sourceQuestionId: completed.questions[0].id,
-      sourceResponseId: `${completed.session.id}:${completed.questions[0].id}`,
+      sourceResponseId: `response:${JSON.stringify([completed.session.id, completed.questions[0].id])}`,
       sourceSessionId: completed.session.id,
       sourceType: "drill",
       status: "unresolved",

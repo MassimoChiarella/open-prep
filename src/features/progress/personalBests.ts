@@ -2,6 +2,7 @@ import type { BenchmarkId } from "@/features/benchmarks/benchmarkTypes";
 import { isStandardComparisonEligible } from "@/features/timing/timingAccommodation";
 import type { Difficulty, DrillSettings, SkillCategory, SkillTag } from "@/lib/domain";
 import { formatLabel } from "@/lib/format";
+import { responseIdentity, responsesByIdentity, storedResponseId } from "@/features/drills/responseIdentity";
 import type { BenchmarkResultRecord, StoredDrillSession, StoredUserResponse } from "@/lib/storage/appStorageTypes";
 import { compareAbsoluteTimestamps } from "@/lib/storage/storedTimestamps";
 
@@ -54,7 +55,7 @@ export interface CreatePersonalBestRecordsOptions {
 
 export function createPersonalBestRecords(options: CreatePersonalBestRecordsOptions): PersonalBestRecord[] {
   const bests = new Map<string, PersonalBestRecord>();
-  const responsesById = new Map((options.responses ?? []).map((response) => [response.id, response]));
+  const responsesById = responsesByIdentity(options.responses ?? []);
   const completedSessions = options.sessions.filter(
     (session) => session.score !== undefined && isStandardComparisonEligible(session.settings.timingAccommodation)
   );
@@ -227,15 +228,14 @@ function collectSessionResponses(
   const questionById = new Map((session.questions ?? []).map((question) => [question.id, question]));
 
   return session.responses.map((response) => {
-    const id = `${session.id}:${response.questionId}`;
-    const stored = responsesById.get(id);
+    const stored = responsesById.get(responseIdentity(session.id, response.questionId));
     const question = questionById.get(response.questionId);
 
     return {
       ...response,
       ...stored,
       category: stored?.category ?? question?.category,
-      id,
+      id: stored?.id ?? storedResponseId(session.id, response.questionId),
       sessionId: session.id,
       tags: stored?.tags ?? question?.tags
     };
