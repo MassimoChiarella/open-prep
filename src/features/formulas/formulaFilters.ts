@@ -19,7 +19,11 @@ const categoryLabels: Record<SkillCategory, string> = {
   exhibit_math: "Exhibit math"
 };
 
-export function filterFormulas(formulas: readonly Formula[], filters: FormulaFilterState): Formula[] {
+export function filterFormulas(
+  formulas: readonly Formula[],
+  filters: FormulaFilterState,
+  translate: (value: string) => string = (value) => value
+): Formula[] {
   const normalizedSearch = normalize(filters.searchTerm);
 
   return formulas.filter((formula) => {
@@ -33,7 +37,7 @@ export function filterFormulas(formulas: readonly Formula[], filters: FormulaFil
         formula.example,
         categoryLabels[formula.category],
         ...formula.tags
-      ].some((value) => normalize(value).includes(normalizedSearch));
+      ].some((value) => normalize(value).includes(normalizedSearch) || normalize(translate(value)).includes(normalizedSearch));
 
     return categoryMatches && searchMatches;
   });

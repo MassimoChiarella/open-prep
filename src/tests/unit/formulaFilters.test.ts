@@ -22,6 +22,16 @@ describe("formula library filters", () => {
     expect(matches.map((formula) => formula.id)).toEqual(["weighted_average"]);
   });
 
+  it("searches translated terms while retaining English terms and category filters", () => {
+    const translations: Record<string, string> = { "Growth and compounding": "Wachstum und Zinseszins", Margin: "Marge" };
+    const translate = (value: string) => translations[value] ?? value;
+    const growth = filterFormulas(coreFormulas, { category: "all", searchTerm: "WACHSTUM" }, translate);
+    expect(growth.map((formula) => formula.id)).toEqual(["cagr", "rule_of_72"]);
+    expect(filterFormulas(coreFormulas, { category: "all", searchTerm: "growth" }, translate)).toEqual(growth);
+    expect(filterFormulas(coreFormulas, { category: "business_math", searchTerm: "Wachstum" }, translate)).toEqual([]);
+    expect(filterFormulas(coreFormulas, { category: "all", searchTerm: "Marge" }, translate).map((formula) => formula.id)).toEqual(["margin"]);
+  });
+
   it("builds deterministic related drill links", () => {
     const revenueFormula = coreFormulas.find((formula) => formula.id === "revenue");
     const cagrFormula = coreFormulas.find((formula) => formula.id === "cagr");

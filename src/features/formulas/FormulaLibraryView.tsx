@@ -103,8 +103,8 @@ export function FormulaLibraryView({ formulas }: FormulaLibraryViewProps) {
   const [category, setCategory] = useState<SkillCategory | "all">("all");
   const categories = useMemo(() => getFormulaCategoryOptions(formulas), [formulas]);
   const filteredFormulas = useMemo(
-    () => filterFormulas(formulas, { category, searchTerm }),
-    [category, formulas, searchTerm]
+    () => filterFormulas(formulas, { category, searchTerm }, t),
+    [category, formulas, searchTerm, t]
   );
   const groupedFormulas = useMemo(() => groupFormulasByTask(filteredFormulas), [filteredFormulas]);
   const hasActiveFilters = searchTerm.trim().length > 0 || category !== "all";

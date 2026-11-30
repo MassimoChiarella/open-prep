@@ -1,10 +1,30 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import { coreFormulas } from "@/data/formulaLibrary/coreFormulas";
 import { FormulaLibraryView } from "@/features/formulas/FormulaLibraryView";
+import { LanguageSelect } from "@/features/i18n/I18nProvider";
+import { renderWithI18n, resetI18nTestState } from "@/tests/renderWithStoredLocale";
+
+afterEach(resetI18nTestState);
 
 describe("FormulaLibraryView", () => {
+  it.each([["de", "Wachstum"], ["es", "crecimiento"]] as const)("searches %s category words alongside English words", async (locale, query) => {
+    const control = renderWithI18n(<><LanguageSelect /><FormulaLibraryView formulas={coreFormulas} /></>);
+    fireEvent.change(screen.getByRole("combobox", { name: "Language" }), { target: { value: locale } });
+    await control.waitForLocale(locale);
+    const search = screen.getByRole("searchbox");
+    fireEvent.change(search, { target: { value: query } });
+    expect(screen.getByTestId("formula-card-cagr")).toBeInTheDocument();
+    expect(screen.queryByTestId("formula-card-revenue")).toBeNull();
+    fireEvent.change(search, { target: { value: "growth" } });
+    expect(screen.getByTestId("formula-card-cagr")).toBeInTheDocument();
+    fireEvent.change(search, { target: { value: query } });
+    fireEvent.change(screen.getByRole("combobox", { name: locale === "de" ? "Sprache" : "Idioma" }), { target: { value: "en" } });
+    await control.waitForLocale("en");
+    expect(screen.queryByTestId("formula-card-cagr")).toBeNull();
+  });
+
   it("shows clear search controls, active filters, result counts, and reset behavior", () => {
     render(<FormulaLibraryView formulas={coreFormulas} />);
 
