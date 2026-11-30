@@ -7,6 +7,30 @@ import { createSeededRandom } from "@/lib/random/seededRandom";
 import { validateAnswer } from "@/lib/validation/validateAnswer";
 
 describe("operation-specific arithmetic controls", () => {
+  it.each(["multiple_25", "multiple_50"] as const)("keeps the largest selectable %s products exact", (style) => {
+    for (let seed = 0; seed < 80; seed += 1) {
+      const drill = settings({ tags: ["multiplication"], difficulty: "expert", arithmeticTermCount: 5,
+        arithmeticOperandSize: "large", arithmeticNumberFormat: "integer", arithmeticMultiplicationStyle: style });
+      const question = generate("multiplication", drill, `integer-boundary-${seed}`);
+      const terms = numericTerms(question);
+      const exact = terms.reduce((product, value) => product * BigInt(value), 1n);
+      expect(terms.every((value) => value % Number(style.replace("multiple_", "")) === 0)).toBe(true);
+      expect(Number.isSafeInteger(question.answer.value)).toBe(true);
+      expect(BigInt(question.answer.value)).toBe(exact);
+      expect(question.explanation.steps[1]).toContain(`= ${exact}.`);
+    }
+  });
+
+  it("bounds integer mixed-operation products without changing safe arithmetic", () => {
+    const question = generate("mixed_operations", settings({ tags: ["mixed_operations"], difficulty: "expert",
+      arithmeticTermCount: 5, arithmeticOperandSize: "large", arithmeticNumberFormat: "integer",
+      arithmeticMixedOperators: ["multiplication"] }), "mixed-integer-boundary");
+    expect(Number.isSafeInteger(question.answer.value)).toBe(true);
+    expect(BigInt(question.answer.value)).toBe(numericTerms(question).reduce((product, value) => product * BigInt(value), 1n));
+    const safe = generate("multiplication", settings({ tags: ["multiplication"], arithmeticTermCount: 2 }), "safe-integer-control");
+    expect(safe.answer.value).toBe(numericTerms(safe).reduce((product, value) => product * value, 1));
+  });
+
   it.each([[false, 8.36], [true, 10.89]] as const)("keeps decimal mixed-operation precedence with parentheses=%s", (parentheses, expected) => {
     let termIndex = 0;
     let operatorIndex = 0;

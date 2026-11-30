@@ -75,7 +75,18 @@ export function generateCustomArithmeticQuestion(
   const operation = resolveOperation(template, settings, random);
   const divisionMode = settings.arithmeticDivisionMode ?? "exact";
   const expression = createExpression(operation, settings, divisionMode, random);
-  const result = resolveResult(operation, expression, divisionMode, settings.arithmeticDivisionRounding ?? "nearest_0_1");
+  const rounding = settings.arithmeticDivisionRounding ?? "nearest_0_1";
+  let result = resolveResult(operation, expression, divisionMode, rounding);
+  if (!expression.operators.includes("/") && expression.values.every(Number.isInteger) &&
+      !Number.isSafeInteger(result.displayedValue)) {
+    const style = settings.arithmeticMultiplicationStyle ?? "difficulty_scaled";
+    const multiple = operation === "multiplication" && style.startsWith("multiple_")
+      ? Number(style.replace("multiple_", "")) : 1;
+    const maximumFactor = Math.floor(Number.MAX_SAFE_INTEGER ** (1 / expression.values.length) / multiple) * multiple;
+    // Preserve safe seeded exercises; cap only products that cannot be represented exactly.
+    expression.values = expression.values.map((value) => Math.sign(value) * Math.min(Math.abs(value), maximumFactor));
+    result = resolveResult(operation, expression, divisionMode, rounding);
+  }
   const answerUnit = operation === "division" && divisionMode === "remainder" ? "none" : settings.unitPreference ?? "none";
   const answerValue = answerUnit === "percentage" ? result.displayedValue / 100 : result.displayedValue;
   const renderedExpression = renderExpression(expression);
