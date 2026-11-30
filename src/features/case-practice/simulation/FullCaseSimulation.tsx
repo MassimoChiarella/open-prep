@@ -30,7 +30,7 @@ import {
   type SynthesisDimension,
   type SynthesisResponse
 } from "@/features/case-practice/synthesis/synthesisScoring";
-import { ExhibitChartRenderer } from "@/features/exhibits/ExhibitChartRenderer";
+import { LazyExhibitChart } from "@/features/exhibits/LazyExhibitChart";
 import { isExhibitChartDataset } from "@/features/exhibits/exhibitChartData";
 import { ExhibitTableRenderer } from "@/features/exhibits/ExhibitTableRenderer";
 import { useI18n } from "@/features/i18n/I18nProvider";
@@ -799,7 +799,7 @@ function CalculationStage({
         </h2>
       </div>
       {isExhibitChartDataset(simulation.exhibit) ? (
-        <ExhibitChartRenderer dataset={simulation.exhibit} />
+        <LazyExhibitChart dataset={simulation.exhibit} />
       ) : (
         <ExhibitTableRenderer dataset={simulation.exhibit} />
       )}

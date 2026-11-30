@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { ExhibitAnswerInput } from "@/features/exhibits/ExhibitAnswerInput";
-import { ExhibitChartRenderer } from "@/features/exhibits/ExhibitChartRenderer";
+import { LazyExhibitChart } from "@/features/exhibits/LazyExhibitChart";
 import { isExhibitChartDataset } from "@/features/exhibits/exhibitChartData";
 import {
   isExhibitMultipleChoiceQuestion,
@@ -409,7 +409,7 @@ export function ExhibitSprint({
       <div className="grid min-w-0 gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="min-w-0" data-testid="exhibit-sprint-exhibit">
           {isExhibitChartDataset(item.dataset) ? (
-            <ExhibitChartRenderer dataset={item.dataset} />
+            <LazyExhibitChart dataset={item.dataset} />
           ) : (
             <ExhibitTableRenderer dataset={item.dataset} />
           )}

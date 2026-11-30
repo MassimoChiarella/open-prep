@@ -7,7 +7,7 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import { EmptyState } from "@/components/EmptyState";
 import { LocalSaveNotice } from "@/components/LocalSaveNotice";
 import { ExhibitAnswerInput } from "@/features/exhibits/ExhibitAnswerInput";
-import { ExhibitChartRenderer } from "@/features/exhibits/ExhibitChartRenderer";
+import { LazyExhibitChart } from "@/features/exhibits/LazyExhibitChart";
 import { ExhibitTableRenderer } from "@/features/exhibits/ExhibitTableRenderer";
 import {
   getExhibitDimensionColumnIds,
@@ -171,7 +171,7 @@ export function ExhibitQuestionFlow({
           data-testid="exhibit-visualization-panel"
         >
           {isExhibitChartDataset(selectedDataset) ? (
-            <ExhibitChartRenderer dataset={selectedDataset} />
+            <LazyExhibitChart dataset={selectedDataset} />
           ) : (
             <ExhibitTableRenderer dataset={selectedDataset} />
           )}
