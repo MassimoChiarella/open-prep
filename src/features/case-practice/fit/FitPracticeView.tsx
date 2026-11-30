@@ -598,9 +598,9 @@ export function FitPracticeView({
         </div>
 
         {phase === "review" || phase === "saved" ? (
-          <fieldset className="grid gap-3 border-t border-teal/20 pt-5">
+          <fieldset aria-labelledby="fit-self-review-heading" className="grid gap-3 border-t border-teal/20 pt-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <legend className={uiText.sectionTitle}>{t("Self-review checklist")}</legend>
+              <h3 className={uiText.sectionTitle} id="fit-self-review-heading">{t("Self-review checklist")}</h3>
               <span className={badgeClass(reviewScore.score === reviewScore.maxScore ? "success" : "neutral")}>
                 {formatNumber(reviewScore.score)}/{formatNumber(reviewScore.maxScore)}
               </span>

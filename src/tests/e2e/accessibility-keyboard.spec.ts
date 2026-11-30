@@ -199,6 +199,19 @@ test("a keyboard user completes every market-sizing stage without repeated entry
   await expectKeyboardFocus(page.getByRole("button", { name: "Score Again" }));
 });
 
+test("a keyboard submission focuses the structure review heading", { tag: "@browser-smoke" }, async ({ page }) => {
+  await page.goto("/case-practice/structuring");
+  await page.getByRole("radio").first().check();
+  await page.getByRole("checkbox").first().check();
+  const submit = page.getByRole("button", { name: "Score Structure", exact: true });
+  await expect(submit).toBeEnabled();
+  await submit.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { name: "Structure review", exact: true })).toBeFocused();
+  await expect(page.getByRole("status").filter({ hasText: "available to local progress" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Structure review", exact: true })).toBeFocused();
+});
+
 test("a keyboard user completes a representative case-practice action", async ({ page }) => {
   await page.goto("/case-practice/questioning");
 

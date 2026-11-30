@@ -268,6 +268,8 @@ function StructuringResult({
   startPrompt: (index: number) => void;
 }) {
   const { formatNumber, t } = useI18n();
+  const resultHeading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { resultHeading.current?.focus(); }, []);
   return (
     <section aria-labelledby="structuring-result-heading" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-6 border-t border-ink/10 pt-8">
       <div
@@ -279,7 +281,7 @@ function StructuringResult({
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <p className={cx(uiText.eyebrow, "text-xs text-teal")}>{t("Completed")}</p>
-            <h2 className={uiText.sectionTitle} id="structuring-result-heading">
+            <h2 className={uiText.sectionTitle} id="structuring-result-heading" ref={resultHeading} tabIndex={-1}>
               {t("Structure review")}
             </h2>
           </div>

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { FitPracticeView } from "@/features/case-practice/fit/FitPracticeView";
@@ -268,6 +268,9 @@ describe("FitPracticeView", () => {
     expect(storage.peekAll("practice_records")).toEqual([]);
     fireEvent.click(screen.getByRole("button", { name: "Start Rehearsal" }));
     fireEvent.click(screen.getByRole("button", { name: "Finish Rehearsal" }));
+    const checklist = screen.getByRole("group", { name: "Self-review checklist", exact: true });
+    expect(within(checklist).getAllByRole("checkbox")).toHaveLength(6);
+    expect(within(checklist).getByRole("button", { name: "Save Self-Review", exact: true })).toBeEnabled();
     fireEvent.click(screen.getByRole("button", { name: "Save Self-Review" }));
     await screen.findByText("Self-review saved locally: 0/6.");
 
