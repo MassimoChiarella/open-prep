@@ -10,13 +10,20 @@ import { createIndexedDbAppStorage } from "@/lib/storage/indexedDbAppStorage";
 export type PracticeAttemptSaveState = "idle" | "saving" | "saved" | "error";
 type Attempt = Omit<PracticeAttemptRecord, "id" | "kind">;
 
-export function usePracticeAttemptSave(storageFactory: () => AppStorage = createIndexedDbAppStorage) {
+export function usePracticeAttemptSave(
+  storageFactory: () => AppStorage = createIndexedDbAppStorage,
+  onCommitted?: (attempt: Attempt) => void
+) {
   const [saveState, setSaveState] = useState<PracticeAttemptSaveState>("idle");
   const pending = useRef<Attempt>();
   const revision = useRef(0);
   const status = useRef<PracticeAttemptSaveState>("idle");
+  const mounted = useRef(false);
 
-  useEffect(() => () => { revision.current += 1; pending.current = undefined; }, []);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; revision.current += 1; pending.current = undefined; };
+  }, []);
 
   const resetSave = useCallback(() => {
     revision.current += 1;
@@ -33,6 +40,9 @@ export function usePracticeAttemptSave(storageFactory: () => AppStorage = create
     try {
       storage = storageFactory();
       await savePracticeAttempt(storage, attempt);
+      if (!mounted.current) return false;
+      // Commit bookkeeping can outlive a changed form without restoring its old UI.
+      onCommitted?.(attempt);
       if (revision.current !== currentRevision) return false;
       status.current = "saved";
       setSaveState("saved");
@@ -46,7 +56,7 @@ export function usePracticeAttemptSave(storageFactory: () => AppStorage = create
     } finally {
       storage?.close();
     }
-  }, [storageFactory]);
+  }, [onCommitted, storageFactory]);
 
   const saveAttempt = useCallback((attempt: Attempt): Promise<boolean> => {
     if (status.current === "saving") return Promise.resolve(false);

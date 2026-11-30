@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { EmptyState } from "@/components/EmptyState";
 import { LocalSaveNotice } from "@/components/LocalSaveNotice";
@@ -13,6 +13,7 @@ import {
   uiText
 } from "@/components/uiStyles";
 import { loadPracticeAttempts } from "@/features/case-practice/practiceRecords";
+import type { PracticeAttemptRecord } from "@/features/case-practice/practiceTypes";
 import { usePracticeAttemptSave } from "@/features/case-practice/usePracticeAttemptSave";
 import {
   scoreConceptKnowledgeCheck,
@@ -48,13 +49,16 @@ export function ConceptLessonsView({
   const [activeLessonId, setActiveLessonId] = useState(() => lessons[0]?.id ?? "");
   const [answerId, setAnswerId] = useState<string>();
   const [result, setResult] = useState<ConceptCheckScore>();
-  const { saveState: saveStatus, saveAttempt, retrySave, resetSave } = usePracticeAttemptSave(storageFactory);
   const [loadError, setLoadError] = useState<string>();
-  const saveMessage = saveStatus === "saved" ? t("This knowledge check was saved on this device.")
-    : saveStatus === "error" ? t("This result could not be saved on this device.") : loadError;
   const [masteredLessonIds, setMasteredLessonIds] = useState<ReadonlySet<string>>(
     () => new Set()
   );
+  const recordMastery = useCallback((attempt: Omit<PracticeAttemptRecord, "id" | "kind">) => {
+    if (attempt.score === attempt.maxScore) setMasteredLessonIds((current) => new Set(current).add(attempt.itemId));
+  }, []);
+  const { saveState: saveStatus, saveAttempt, retrySave, resetSave } = usePracticeAttemptSave(storageFactory, recordMastery);
+  const saveMessage = saveStatus === "saved" ? t("This knowledge check was saved on this device.")
+    : saveStatus === "error" ? t("This result could not be saved on this device.") : loadError;
   const startedAtRef = useRef(new Date().toISOString());
   const activeLessonIndex = lessons.findIndex((lesson) => lesson.id === activeLessonId);
   const activeLesson = lessons[activeLessonIndex];
@@ -114,7 +118,7 @@ export function ConceptLessonsView({
     const completedAt = new Date().toISOString();
     setResult(nextResult);
     setLoadError(undefined);
-    const saved = await saveAttempt({
+    await saveAttempt({
       completedAt,
       durationSeconds: Math.max(
         0,
@@ -125,9 +129,6 @@ export function ConceptLessonsView({
       module: "lessons",
       score: nextResult.score
     });
-    if (saved && nextResult.isCorrect) {
-      setMasteredLessonIds((current) => new Set(current).add(activeLesson.id));
-    }
   }
 
   if (activeLesson === undefined) {
@@ -326,11 +327,7 @@ export function ConceptLessonsView({
             </button>
 
             {saveStatus === "error" ? (
-              <button className={buttonClass("primary")} onClick={() => {
-                void retrySave().then((saved) => {
-                  if (saved && result?.isCorrect) setMasteredLessonIds((current) => new Set(current).add(activeLesson.id));
-                });
-              }} type="button">{t("Retry Save")}</button>
+              <button className={buttonClass("primary")} onClick={() => void retrySave()} type="button">{t("Retry Save")}</button>
             ) : null}
 
             {result !== undefined ? (

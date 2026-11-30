@@ -16,6 +16,46 @@ import { MemoryAppStorage } from "@/tests/unit/memoryAppStorage";
 afterEach(() => vi.restoreAllMocks());
 
 describe("completed practice save recovery", () => {
+  it.each([false, true])("updates lesson mastery after navigating during an acknowledged save (retry=%s)", async (retry) => {
+    const storage = new MemoryAppStorage();
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    const originalPut = storage.put.bind(storage);
+    const writes = vi.spyOn(storage, "put");
+    if (retry) writes.mockRejectedValueOnce(new Error("Temporarily unavailable"));
+    writes.mockImplementationOnce(async (store, value) => { await pending; await originalPut(store, value); });
+    render(<ConceptLessonsView lessons={conceptLessons} storageFactory={() => storage} />);
+    await act(async () => {});
+    const lesson = conceptLessons[0];
+    const answer = lesson.knowledgeCheck.options.find((option) => option.id === lesson.knowledgeCheck.correctOptionId)!;
+    fireEvent.click(screen.getByRole("radio", { name: answer.label, exact: true }));
+    fireEvent.click(screen.getByRole("button", { name: "Check Answer", exact: true }));
+    if (retry) fireEvent.click(await screen.findByRole("button", { name: "Retry Save", exact: true }));
+    fireEvent.click(screen.getByRole("button", { name: "Next Lesson", exact: true }));
+    await act(async () => { release(); });
+    await waitFor(() => expect(screen.getByRole("progressbar")).toHaveAttribute("value", "1"));
+    expect(storage.peekAll("practice_records")).toEqual([expect.objectContaining({ itemId: lesson.id, score: 1, maxScore: 1 })]);
+    expect(screen.getByRole("heading", { name: conceptLessons[1].title, exact: true })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Check Answer", exact: true })).toBeDisabled();
+    expect(screen.queryByText("This knowledge check was saved on this device.")).not.toBeInTheDocument();
+  });
+
+  it("does not run commit presentation callbacks after unmount", async () => {
+    const storage = new MemoryAppStorage();
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    const originalPut = storage.put.bind(storage);
+    vi.spyOn(storage, "put").mockImplementationOnce(async (store, value) => { await pending; await originalPut(store, value); });
+    const onCommitted = vi.fn();
+    const { result, unmount } = renderHook(() => usePracticeAttemptSave(() => storage, onCommitted));
+    let save!: Promise<boolean>;
+    act(() => { save = result.current.saveAttempt({ module: "lessons", itemId: "first", completedAt: "2026-11-30T12:00:00Z", score: 1, maxScore: 1 }); });
+    unmount();
+    await act(async () => { release(); expect(await save).toBe(false); });
+    expect(storage.peekAll("practice_records")).toHaveLength(1);
+    expect(onCommitted).not.toHaveBeenCalled();
+  });
+
   it.each(["structuring", "questioning", "brainstorming", "synthesis", "lessons", "fit"] as const)(
     "retries the same completed %s attempt without repeating the exercise", async (module) => {
       const storage = new MemoryAppStorage();
