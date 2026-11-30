@@ -115,7 +115,7 @@ test.describe("lazy chart delivery", () => {
       releaseDownload();
     }
 
-    await expect(page.getByRole("alert")).toContainText("The chart could not load.");
+    await expect(page.getByTestId("exhibit-sprint-setup").getByRole("alert")).toContainText("The chart could not load.");
     await expect(start).toBeEnabled();
     rejectDownload = false;
     await start.click();
