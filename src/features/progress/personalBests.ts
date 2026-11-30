@@ -274,7 +274,7 @@ function longestStreak(
     }
   }
 
-  const dates = Array.from(latestSessionByDate.keys()).sort();
+  const dates = Array.from(latestSessionByDate.keys()).sort(compareAbsoluteTimestamps);
   let best: { days: number; session: StoredDrillSession } | undefined;
   let currentDays = 0;
 
