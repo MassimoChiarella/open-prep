@@ -33,6 +33,19 @@ vi.mock("@/features/drills/ActiveDrillSession", () => ({
 afterEach(() => window.localStorage.clear());
 
 describe("LocalDrillSessionLoader question pool", () => {
+  it("starts Retry Missed without relying on response or retry-schedule reads", async () => {
+    const storage = new MemoryAppStorage();
+    await storage.put("mistake_notebook", mistake("recent-miss"));
+    const responseRead = vi.spyOn(storage, "getPage").mockRejectedValue(new Error("Response history unavailable"));
+    const readAll = vi.spyOn(storage, "getAll");
+
+    render(<LocalDrillSessionLoader mode="retry_missed" questionCount={3} storageFactory={() => storage} />);
+
+    expect(questionIds(await screen.findByTestId("adaptive-session"))).toContain("retry-recent-miss");
+    expect(responseRead).not.toHaveBeenCalled();
+    expect(readAll.mock.calls.map(([storeName]) => storeName)).toEqual(["mistake_notebook"]);
+  });
+
   it("preserves built-in-only Daily Workout behavior without loading packs", async () => {
     const storage = new MemoryAppStorage();
     const get = vi.spyOn(storage, "get");

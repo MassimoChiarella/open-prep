@@ -73,9 +73,9 @@ export function LocalDrillSessionLoader({
       const activeStorage = storage;
 
       void Promise.all([
-        loadStoredResponseHistory(activeStorage, 5_000),
-        activeStorage.getAll("mistake_notebook"),
-        activeStorage.getAll("retry_schedules"),
+        mode === "daily_workout" || mode === "weakness_mode" ? loadStoredResponseHistory(activeStorage, 5_000) : [],
+        mode !== "weakness_mode" ? activeStorage.getAll("mistake_notebook") : [],
+        mode === "daily_workout" || mode === "review_queue" ? activeStorage.getAll("retry_schedules") : [],
         Promise.all(selectedPackIds.map((packId) => activeStorage.get("question_packs", packId)))
       ])
         .then(([responses, mistakes, retrySchedules, selectedPacks]) => {
