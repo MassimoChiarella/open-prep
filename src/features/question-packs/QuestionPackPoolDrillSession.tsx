@@ -14,6 +14,7 @@ import {
 } from "@/features/question-packs/questionPackPoolPreference";
 import {
   createQuestionPackPoolSession,
+  resolveWeaknessPoolSettings,
   type CreatedQuestionPackPoolSession
 } from "@/features/question-packs/questionPackPool";
 import { starterQuestionTemplates } from "@/data/questionTemplates/starterTemplates";
@@ -33,6 +34,7 @@ interface QuestionPackPoolDrillSessionProps {
   settings: DrillSettings;
   storageFactory?: () => AppStorage;
   warnings?: string[];
+  weaknessGuidance?: boolean;
 }
 
 type PoolSessionState =
@@ -45,7 +47,8 @@ type PoolSessionState =
       status: "ready";
       warnings: string[];
     }
-  | { status: "loading" };
+  | { status: "loading" }
+  | { status: "unavailable" };
 
 export function QuestionPackPoolDrillSession({
   interviewMathMode,
@@ -56,6 +59,7 @@ export function QuestionPackPoolDrillSession({
   sessionTitle,
   settings,
   storageFactory = createIndexedDbAppStorage,
+  weaknessGuidance = false,
   warnings = emptyWarnings
 }: QuestionPackPoolDrillSessionProps) {
   const { t } = useI18n();
@@ -72,10 +76,17 @@ export function QuestionPackPoolDrillSession({
       const numericPacks = loaded.packs.filter((pack) =>
         pack.kind === "fixed_numeric" || pack.kind === "generated_template"
       );
+      const resolvedSettings = weaknessGuidance
+        ? resolveWeaknessPoolSettings(settings, preference.mode !== "selected_only", numericPacks, interviewMathRequested)
+        : settings;
+      if (resolvedSettings === undefined) {
+        if (!cancelled) setState({ status: "unavailable" });
+        return;
+      }
       const created = preference.mode === "built_in_only" ||
         (preference.mode === "built_in_and_selected" && numericPacks.length === 0)
         ? {
-            ...createDrillSession({ seed, settings }),
+            ...createDrillSession({ seed, settings: resolvedSettings }),
             similarQuestionTemplates: [...starterQuestionTemplates]
           }
         : createQuestionPackPoolSession({
@@ -83,7 +94,7 @@ export function QuestionPackPoolDrillSession({
             packs: numericPacks,
             requireInterviewMath: interviewMathRequested,
             seed,
-            settings
+            settings: resolvedSettings
           });
       const effectiveInterviewMathMode = interviewMathRequested || (
         interviewMathMode &&
@@ -138,7 +149,7 @@ export function QuestionPackPoolDrillSession({
       cancelled = true;
       storage?.close();
     };
-  }, [interviewMathMode, interviewMathRequested, seed, settings, storageFactory, warnings]);
+  }, [interviewMathMode, interviewMathRequested, seed, settings, storageFactory, warnings, weaknessGuidance]);
 
   if (state.status === "ready") {
     return (
@@ -172,7 +183,9 @@ export function QuestionPackPoolDrillSession({
         <LoadingState label={t("Preparing drill")} />
       ) : (
         <p className="border border-s-2 border-coral/30 border-s-coral bg-coral/10 p-4 text-sm leading-6 text-ink" role="alert">
-          {t(state.message)}
+          {t(state.status === "unavailable"
+            ? "The active question pool has no questions in this focus area. Choose different drill settings or update your question pool in Settings."
+            : state.message)}
         </p>
       )}
     </main>

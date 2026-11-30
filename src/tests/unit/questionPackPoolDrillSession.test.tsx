@@ -10,6 +10,40 @@ import { MemoryAppStorage } from "@/tests/unit/memoryAppStorage";
 afterEach(() => window.localStorage.clear());
 
 describe("QuestionPackPoolDrillSession", () => {
+  it("launches the audited summary focus at an available built-in difficulty", async () => {
+    render(<QuestionPackPoolDrillSession interviewMathMode={false} weaknessGuidance seed="summary-focus"
+      settings={createDrillSettings({ categories: ["weighted_averages"], difficulty: "beginner", tags: ["revenue"], questionCount: 5 })}
+      storageFactory={() => new MemoryAppStorage()} />);
+    expect(await screen.findByTestId("active-question-prompt")).toHaveTextContent("Premium users pay");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("honors selected-only guidance and falls back to setup if that pool lacks the category", async () => {
+    const storage = new MemoryAppStorage();
+    await storage.put("question_packs", fixedPack("selected-pack", "Selected pool question"));
+    writeQuestionPackPoolPreference({ mode: "selected_only", selectedPackIds: ["selected-pack"] });
+    render(<QuestionPackPoolDrillSession interviewMathMode={false} weaknessGuidance seed="unavailable-focus"
+      settings={createDrillSettings({ categories: ["weighted_averages"], difficulty: "beginner", tags: ["revenue"], questionCount: 5 })}
+      storageFactory={() => storage} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("no questions in this focus area");
+    expect(screen.queryByTestId("active-question-prompt")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Change Settings" })).toHaveAttribute("href", "/drills");
+  });
+
+  it("finds an available selected-only difficulty and tag without adding built-in content", async () => {
+    const storage = new MemoryAppStorage();
+    const pack = fixedPack("selected-pack", "Only selected advanced question");
+    if (pack.kind !== "fixed_numeric") throw new Error("Expected fixed pack");
+    pack.questions[0].difficulty = "advanced";
+    await storage.put("question_packs", pack);
+    writeQuestionPackPoolPreference({ mode: "selected_only", selectedPackIds: ["selected-pack"] });
+    render(<QuestionPackPoolDrillSession interviewMathMode={false} weaknessGuidance seed="selected-focus"
+      settings={createDrillSettings({ categories: ["arithmetic"], difficulty: "beginner", tags: ["subtraction"], questionCount: 5 })}
+      storageFactory={() => storage} />);
+    expect(await screen.findByTestId("active-question-prompt")).toHaveTextContent("Only selected advanced question");
+    expect(screen.getByTestId("active-session-progress")).toHaveTextContent("Question 1 of 1");
+  });
+
   it("loads only selected installed numeric packs in selected-only mode", async () => {
     const storage = new MemoryAppStorage();
     await storage.put("question_packs", fixedPack("selected-pack", "Selected pool question"));

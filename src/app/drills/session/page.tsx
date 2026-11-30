@@ -12,6 +12,7 @@ import { buildDrillSessionSeed, parseDrillSettingsQuery } from "@/features/drill
 import { createQuickFireModeSettings, quickFireModeSourceParam } from "@/features/drills/quickFireMode";
 import { retryMissedSourceParam, reviewQueueSourceParam } from "@/features/drills/mistakeRetry";
 import { weaknessModeSourceParam } from "@/features/drills/weaknessMode";
+import { sessionWeaknessSourceParam } from "@/features/progress/weaknessAnalysis";
 import { useI18n } from "@/features/i18n/I18nProvider";
 import {
   QuestionPackDrillSessionLoader,
@@ -123,6 +124,7 @@ function DrillSessionPageContent() {
       sessionEyebrow={sessionCopy.eyebrow}
       sessionTitle={sessionCopy.title}
       settings={settings}
+      weaknessGuidance={source === sessionWeaknessSourceParam}
       warnings={parsed.warnings}
     />
   );

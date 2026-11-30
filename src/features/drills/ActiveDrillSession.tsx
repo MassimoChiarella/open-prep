@@ -55,7 +55,7 @@ import type {
   UnitType,
   UserResponse
 } from "@/lib/domain";
-import { formatNumber } from "@/lib/format";
+import { formatAnswerValue } from "@/lib/answerFormatting";
 import { AppStorageConflictError, type AppStorage, type DrillSessionWriteToken } from "@/lib/storage/appStorageTypes";
 import { createIndexedDbAppStorage } from "@/lib/storage/indexedDbAppStorage";
 import { validateAnswer, type ValidationResult } from "@/lib/validation/validateAnswer";
@@ -1568,7 +1568,7 @@ function FeedbackPanel({
   feedback: FeedbackState;
   onRetrySimilar?: () => void;
 }) {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const isCorrect = feedback.validation.isCorrect;
   const isRetry = feedback.recorded === false;
   const shouldShowTip =
@@ -1631,7 +1631,7 @@ function FeedbackPanel({
           <div className="rounded-md bg-white/80 px-3 py-2 text-sm text-ink">
             {t("Correct answer:")}{" "}
             <span className="font-semibold">
-              {formatAnswerWithUnit(feedback.validation.correctValue, feedback.question.answer.unit)}
+              {formatAnswerValue(feedback.validation.correctValue, feedback.question.answer.unit, locale)}
             </span>
           </div>
         )}
@@ -1775,16 +1775,6 @@ function formatRoundingRule(rule: RoundingRule, unit: UnitType | undefined): str
   return rule === "nearest_0_1" && (unit === "percentage" || unit === "percentage_points")
     ? "Nearest 0.1 percentage point"
     : roundingRuleLabels[rule];
-}
-
-function formatAnswerWithUnit(value: number, unit: UnitType | undefined): string {
-  if (unit === undefined || unit === "none") {
-    return formatNumber(value, 12);
-  }
-
-  if (unit === "currency") return `$${formatNumber(value, 12)}`;
-  if (unit === "percentage") return `${formatNumber(value * 100, 12)}%`;
-  return `${formatNumber(value, 12)} ${formatUnit(unit)}`;
 }
 
 function formatUnit(unit: UnitType): string {

@@ -1,5 +1,6 @@
 import type { ExhibitCellValue, ExhibitColumn } from "@/features/exhibits/exhibitTypes";
 import type { UnitType } from "@/lib/domain";
+import { formatAnswerValue } from "@/lib/answerFormatting";
 
 function createFormats(locale: string) {
   return {
@@ -69,17 +70,7 @@ export function formatExhibitAxisValue(value: number, column: ExhibitColumn, loc
 }
 
 export function formatExhibitAnswerValue(value: number, unit: UnitType = "none", locale = "en-US"): string {
-  if (unit === "currency") {
-    return formatted(formats(locale).currency, value);
-  }
-
-  if (unit === "percentage") {
-    return formatted(formats(locale).percentage, value);
-  }
-
-  const label = exhibitUnitLabels[unit].toLowerCase();
-
-  return `${formatNumber(value, locale)}${label.length === 0 ? "" : ` ${label}`}`;
+  return formatAnswerValue(value, unit, locale);
 }
 
 export function unitLabelForExhibitColumn(column: ExhibitColumn): string | undefined {

@@ -28,6 +28,26 @@ interface CustomTemplateSource {
   prefix: string;
 }
 
+export function resolveWeaknessPoolSettings(
+  settings: DrillSettings,
+  includeBuiltIn: boolean,
+  packs: readonly QuestionPackRecord[],
+  requireInterviewMath = false
+): DrillSettings | undefined {
+  const questions = packs.flatMap((pack) => pack.kind === "fixed_numeric" ? toQuestionPackQuestions(pack) : []);
+  const templates = [
+    ...(includeBuiltIn ? starterQuestionTemplates : []),
+    ...packs.flatMap((pack) => pack.kind === "generated_template" ? pack.templates : [])
+  ].filter((template) => !requireInterviewMath || template.caseStyle !== undefined);
+  const difficulties = [...new Set([settings.difficulty, "beginner", "intermediate", "advanced", "expert"] as const)];
+  const focused = difficulties.map((difficulty) => ({ ...settings, difficulty }));
+  const candidates = [...focused, ...focused.map((candidate) => ({ ...candidate, tags: undefined }))];
+  return candidates.find((candidate) =>
+    questions.some((question) => questionMatchesSettings(question, candidate, requireInterviewMath)) ||
+    getEligibleQuestionTemplates(templates, candidate).length > 0
+  );
+}
+
 export function createQuestionPackPoolSession({
   includeBuiltIn,
   packs,

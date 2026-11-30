@@ -20,6 +20,7 @@ export interface WeaknessSignal extends WeaknessStatistics {
 
 const supportedCategories = new Set(categoryOptions.map((option) => option.value));
 const supportedTags = new Set(skillTagOptions.map((option) => option.value));
+export const sessionWeaknessSourceParam = "session_weakness";
 
 export function rankWeaknesses(
   responses: readonly StoredUserResponse[],

@@ -11,6 +11,21 @@ import { validateAnswer } from "@/lib/validation/validateAnswer";
 afterEach(resetI18nTestState);
 
 describe("SessionSummaryView", () => {
+  it("marks summary guidance for pool-aware resolution without changing repeat settings", () => {
+    const snapshot = summarySnapshot();
+    snapshot.settings = { ...snapshot.settings, categories: ["weighted_averages"], difficulty: "advanced" };
+    snapshot.questionResults = Array.from({ length: 10 }, (_, index) => ({
+      ...snapshot.questionResults[0], prompt: `Weighted mix ${index}`, category: "weighted_averages",
+      tags: ["weighted_average", "revenue"], isCorrect: false
+    }));
+    render(<SessionSummaryView snapshot={snapshot} />);
+    const recommended = new URL(screen.getByRole("link", { name: "Practice Weighted averages" }).getAttribute("href")!, "http://localhost");
+    expect(recommended.searchParams.get("source")).toBe("session_weakness");
+    expect(recommended.searchParams.get("categories")).toBe("weighted_averages");
+    expect(recommended.searchParams.get("tags")).toBe("revenue");
+    expect(screen.getByRole("link", { name: "Repeat Drill" }).getAttribute("href")).not.toContain("session_weakness");
+  });
+
   it.each([
     ["de", "Übung ohne Zeitlimit"], ["ar", "تدريب دون حد زمني"]
   ] as const)("localizes the dynamic untimed heading in %s", async (locale, label) => {
@@ -27,7 +42,9 @@ describe("SessionSummaryView", () => {
         { value: 252907.321234 }, { value: -0.000123456789, unit: "none" },
         { value: 1234567890123.125 }, { value: 42 },
         { value: 1234.567891, unit: "currency" },
-        { value: 0.123456789123, unit: "percentage" }, { value: 1.234567891, unit: "m" }
+        { value: 0.123456789123, unit: "percentage" }, { value: 1.234567891, unit: "m" },
+        { value: 1e-13 }, { value: -1e-13 }, { value: 1.234567891234567 },
+        { value: 1e-13, unit: "percentage" }, { value: 1e-13, unit: "currency" }
       ];
       const snapshot = summarySnapshot();
       snapshot.questionResults = answers.map((answer, index) => ({

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { buttonClass } from "@/components/uiStyles";
+import { formatAnswerValue } from "@/lib/answerFormatting";
 
 import { InterviewMathScoreBreakdown } from "@/features/drills/InterviewMathScoreBreakdown";
 import { SessionGuidancePanel } from "@/features/drills/SessionGuidancePanel";
@@ -14,7 +15,7 @@ import {
 import type { DrillSettings, ErrorBreakdown, ErrorType, SkillCategory, UnitType } from "@/lib/domain";
 
 import { buildDrillSettingsQuery, categoryOptions } from "@/features/drills/drillSettingsOptions";
-import { deriveWeaknessDrillSettings, rankWeaknesses } from "@/features/progress/weaknessAnalysis";
+import { deriveWeaknessDrillSettings, rankWeaknesses, sessionWeaknessSourceParam } from "@/features/progress/weaknessAnalysis";
 import { formatPersonalBestLabel } from "@/features/progress/personalBestFormatting";
 import type { SessionSummarySnapshot } from "@/features/drills/sessionSummary";
 import { useI18n } from "@/features/i18n/I18nProvider";
@@ -179,7 +180,7 @@ function QuestionReviewCard({
   index: number;
   result: SessionSummarySnapshot["questionResults"][number];
 }) {
-  const { formatDuration, formatNumber: formatLocaleNumber, t } = useI18n();
+  const { formatDuration, formatNumber: formatLocaleNumber, locale, t } = useI18n();
   const status = questionReviewStatus(result);
   const strategyTip =
     !result.isCorrect || (result.interviewMath !== undefined && result.interviewMath.score.total < 100)
@@ -211,11 +212,10 @@ function QuestionReviewCard({
         <ReviewStat label={t("Your Answer")} value={formatRawAnswer(result.rawInput, result.selectedUnit, t)} />
         <ReviewStat
           label={t("Correct Answer")}
-          value={formatAnswerWithUnit(
+          value={formatAnswerValue(
             result.correctValue,
             result.interviewMath?.expectedUnit ?? result.answerUnit,
-            formatLocaleNumber,
-            t
+            locale
           )}
         />
         <ReviewStat label={t("Time")} value={formatDuration(result.timeTakenSeconds)} />
@@ -317,10 +317,12 @@ function createSessionGuidance(
             })
     }));
   const settings = deriveWeaknessDrillSettings(responses);
-  const focusLabel = ranked[0] === undefined ? t("Practice") : t(formatCategoryLabel(ranked[0].category));
+  const category = settings?.categories[0] ?? ranked[0]?.category;
+  const focusLabel = category === undefined ? t("Practice") : t(formatCategoryLabel(category));
 
   return {
-    recommendationHref: settings === undefined ? "/drills" : `/drills/session?${buildDrillSettingsQuery(settings)}`,
+    recommendationHref: settings === undefined ? "/drills"
+      : `/drills/session?${buildDrillSettingsQuery(settings)}&source=${sessionWeaknessSourceParam}`,
     recommendationText: weaknesses.length === 0
       ? t("Reinforce {focus}", { focus: focusLabel })
       : t("Practice {focus}", { focus: focusLabel }),
@@ -514,31 +516,6 @@ function formatRawAnswer(
   }
 
   return `"${rawInput}"${unit === undefined || unit === "none" ? "" : ` ${t(formatUnit(unit))}`}`;
-}
-
-function formatAnswerWithUnit(
-  value: number,
-  unit: UnitType | undefined,
-  formatLocaleNumber: ReturnType<typeof useI18n>["formatNumber"],
-  t: ReturnType<typeof useI18n>["t"]
-): string {
-  if (unit === undefined || unit === "none") {
-    return formatLocaleNumber(value, { maximumFractionDigits: 12 });
-  }
-
-  if (unit === "currency") {
-    return `$${formatLocaleNumber(value, { maximumFractionDigits: 12 })}`;
-  }
-
-  if (unit === "percentage") {
-    return `${formatLocaleNumber(value * 100, { maximumFractionDigits: 12 })}%`;
-  }
-
-  if (unit === "k" || unit === "m" || unit === "b") {
-    return `${formatLocaleNumber(value, { maximumFractionDigits: 12 })} ${unit.toUpperCase()}`;
-  }
-
-  return `${formatLocaleNumber(value, { maximumFractionDigits: 12 })} ${t(formatUnit(unit))}`;
 }
 
 function formatUnit(unit: UnitType): string {
