@@ -268,9 +268,9 @@ describe("FitPracticeView", () => {
     expect(storage.peekAll("practice_records")).toEqual([]);
     fireEvent.click(screen.getByRole("button", { name: "Start Rehearsal" }));
     fireEvent.click(screen.getByRole("button", { name: "Finish Rehearsal" }));
-    const checklist = screen.getByRole("group", { name: "Self-review checklist", exact: true });
+    const checklist = screen.getByRole("group", { name: "Self-review checklist" });
     expect(within(checklist).getAllByRole("checkbox")).toHaveLength(6);
-    expect(within(checklist).getByRole("button", { name: "Save Self-Review", exact: true })).toBeEnabled();
+    expect(within(checklist).getByRole("button", { name: "Save Self-Review" })).toBeEnabled();
     fireEvent.click(screen.getByRole("button", { name: "Save Self-Review" }));
     await screen.findByText("Self-review saved locally: 0/6.");
 

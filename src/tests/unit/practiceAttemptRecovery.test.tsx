@@ -28,15 +28,15 @@ describe("completed practice save recovery", () => {
     await act(async () => {});
     const lesson = conceptLessons[0];
     const answer = lesson.knowledgeCheck.options.find((option) => option.id === lesson.knowledgeCheck.correctOptionId)!;
-    fireEvent.click(screen.getByRole("radio", { name: answer.label, exact: true }));
-    fireEvent.click(screen.getByRole("button", { name: "Check Answer", exact: true }));
-    if (retry) fireEvent.click(await screen.findByRole("button", { name: "Retry Save", exact: true }));
-    fireEvent.click(screen.getByRole("button", { name: "Next Lesson", exact: true }));
+    fireEvent.click(screen.getByRole("radio", { name: answer.label }));
+    fireEvent.click(screen.getByRole("button", { name: "Check Answer" }));
+    if (retry) fireEvent.click(await screen.findByRole("button", { name: "Retry Save" }));
+    fireEvent.click(screen.getByRole("button", { name: "Next Lesson" }));
     await act(async () => { release(); });
     await waitFor(() => expect(screen.getByRole("progressbar")).toHaveAttribute("value", "1"));
     expect(storage.peekAll("practice_records")).toEqual([expect.objectContaining({ itemId: lesson.id, score: 1, maxScore: 1 })]);
-    expect(screen.getByRole("heading", { name: conceptLessons[1].title, exact: true })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Check Answer", exact: true })).toBeDisabled();
+    expect(screen.getByRole("heading", { name: conceptLessons[1].title })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Check Answer" })).toBeDisabled();
     expect(screen.queryByText("This knowledge check was saved on this device.")).not.toBeInTheDocument();
   });
 

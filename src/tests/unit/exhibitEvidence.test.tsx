@@ -23,14 +23,14 @@ const calculations: Array<[string, string, string[], (cells: Record<string, numb
 ];
 
 describe("independent exhibit evidence", () => {
-  it.each(calculations)("shows the operands and accepts the independently calculated %s answer", (questionId, rowId, operands, calculate) => {
+  it.each(calculations)("shows the operands and accepts the independently calculated %s answer", async (questionId, rowId, operands, calculate) => {
     const dataset = datasets.find((item) => item.questions.some((question) => question.id === questionId))!;
     const question = dataset.questions.find((item) => item.id === questionId)!;
     if (question.responseType === "multiple_choice") throw new Error("Expected numeric question");
     const row = dataset.rows.find((item) => item.id === rowId)!;
     const cells = Object.fromEntries(Object.entries(row.cells).filter((cell): cell is [string, number] => typeof cell[1] === "number"));
     render(<ExhibitQuestionFlow datasets={[dataset]} storageFactory={() => new MemoryAppStorage()} />);
-    const evidence = screen.getByTestId("exhibit-chart-values");
+    const evidence = await screen.findByTestId("exhibit-chart-values");
     const rowEvidence = [...evidence.querySelectorAll("dl > div")].find((node) =>
       node.querySelector("dt")?.textContent === String(row.cells[dataset.visualization.categoryColumnId ?? dataset.visualization.xColumnId!])
     )!;

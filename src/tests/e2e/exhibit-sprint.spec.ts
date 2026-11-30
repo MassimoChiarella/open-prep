@@ -94,11 +94,12 @@ test.describe("lazy chart delivery", () => {
 
     let intercepted = false;
     let rejectDownload = true;
-    const held = Promise.withResolvers<void>();
+    let releaseDownload!: () => void;
+    const held = new Promise<void>((resolve) => { releaseDownload = resolve; });
     await page.route("**/_next/static/chunks/*.js", async (route) => {
       if (rejectDownload && chartPaths.has(new URL(route.request().url()).pathname)) {
         intercepted = true;
-        await held.promise;
+        await held;
         await route.abort();
       } else {
         await route.continue();
@@ -111,7 +112,7 @@ test.describe("lazy chart delivery", () => {
       await expect(start).toBeDisabled();
       await expect(page.getByRole("timer")).toHaveCount(0);
     } finally {
-      held.resolve();
+      releaseDownload();
     }
 
     await expect(page.getByRole("alert")).toContainText("The chart could not load.");

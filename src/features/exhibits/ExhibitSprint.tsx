@@ -102,6 +102,7 @@ export function ExhibitSprint({
   );
   const timingAccommodation = selectedTimingAccommodation ?? rememberedTimingAccommodation;
   const startedAtRef = useRef(new Date().toISOString());
+  const pendingSprintSeedRef = useRef<string | number>();
   const questionStartedAtMsRef = useRef(0);
   const submissionLockRef = useRef(false);
   const saveLockRef = useRef(false);
@@ -278,7 +279,7 @@ export function ExhibitSprint({
           className="inline-flex min-h-11 w-fit items-center justify-center rounded-md bg-ink px-5 text-sm font-semibold text-white transition hover:bg-teal motion-reduce:transform-none active:scale-[0.98] disabled:opacity-60"
           disabled={startStatus === "loading"}
           onClick={async () => {
-            const nextSeed = seed ?? nextLocalPracticeNonce("exhibit-sprint");
+            const nextSeed = seed ?? (pendingSprintSeedRef.current ??= nextLocalPracticeNonce("exhibit-sprint"));
             const nextItems = buildExhibitSprintItems(datasets, questionCount, nextSeed);
 
             if (nextItems.some(({ dataset }) => isExhibitChartDataset(dataset))) {
@@ -313,6 +314,7 @@ export function ExhibitSprint({
             warningAnnouncedRef.current = false;
             questionStartedAtMsRef.current = startedAtMs;
             startedAtRef.current = new Date(startedAtMs).toISOString();
+            pendingSprintSeedRef.current = undefined;
             setStartStatus(undefined);
             setPhase("active");
           }}

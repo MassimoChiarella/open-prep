@@ -164,7 +164,7 @@ describe("specialized question-pack content", () => {
     );
     fireEvent.change(screen.getByLabelText("Timing choice"), { target: { value: "untimed" } });
     fireEvent.click(screen.getByRole("button", { name: "Start Exhibit Sprint" }));
-    expect(screen.getByRole("timer")).toHaveTextContent("No automatic expiry");
+    expect(await screen.findByRole("timer")).toHaveTextContent("No automatic expiry");
     expect(screen.getByTestId("exhibit-sprint-active-timing")).toHaveTextContent("Untimed practice");
   });
 

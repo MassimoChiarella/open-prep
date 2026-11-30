@@ -19,7 +19,7 @@ const failedMessage = "Leave this active session? Some recent progress could not
 
 function checkExit(message: string) {
   const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
-  for (const exit of [screen.getByTestId("focused-task-exit"), screen.getByRole("link", { name: "Back to Case Practice", exact: true })]) {
+  for (const exit of [screen.getByTestId("focused-task-exit"), screen.getByRole("link", { name: "Back to Case Practice" })]) {
     fireEvent.click(exit);
     expect(confirm).toHaveBeenLastCalledWith(message);
   }

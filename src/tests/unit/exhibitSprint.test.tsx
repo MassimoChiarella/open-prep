@@ -4,9 +4,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { exhibitDatasets } from "@/data/exhibits/exhibitDatasets";
 import { ExhibitSprint } from "@/features/exhibits/ExhibitSprint";
 import { buildExhibitSprintItems } from "@/features/exhibits/exhibitSprintSelection";
+import { prepareExhibitChart } from "@/features/exhibits/LazyExhibitChart";
 import { timingAccommodationPreferenceKey } from "@/features/timing/timingAccommodationPreference";
 import { nextLocalPracticeNonce } from "@/lib/localPracticeNonce";
 import { MemoryAppStorage } from "@/tests/unit/memoryAppStorage";
+
+async function startSprint() {
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Start Exhibit Sprint" }));
+    await prepareExhibitChart();
+  });
+}
 
 describe("ExhibitSprint", () => {
   beforeEach(() => window.localStorage.clear());
@@ -26,7 +34,7 @@ describe("ExhibitSprint", () => {
     });
     render(<ExhibitSprint datasets={exhibitDatasets} seed={0} storageFactory={() => storage} />);
     fireEvent.click(screen.getByLabelText("3"));
-    fireEvent.click(screen.getByRole("button", { name: "Start Exhibit Sprint" }));
+    await startSprint();
     fireEvent.change(screen.getByLabelText("Answer"), { target: { value: "45.8%" } });
     fireEvent.click(screen.getByRole("button", { name: "Submit Answer" }));
     const retry = await screen.findByRole("button", { name: "Retry Save" });
@@ -79,7 +87,7 @@ describe("ExhibitSprint", () => {
     );
 
     fireEvent.click(screen.getByLabelText("3"));
-    fireEvent.click(screen.getByRole("button", { name: "Start Exhibit Sprint" }));
+    await startSprint();
 
     expect(screen.getByText("Question 1 of 3")).toBeInTheDocument();
     expect(screen.getByRole("timer")).toHaveTextContent("1:00 remaining");
@@ -138,7 +146,7 @@ describe("ExhibitSprint", () => {
     fireEvent.change(screen.getByLabelText("Timing choice"), {
       target: { value: accommodation }
     });
-    fireEvent.click(screen.getByRole("button", { name: "Start Exhibit Sprint" }));
+    await startSprint();
 
     expect(screen.getByRole("timer")).toHaveTextContent(label);
     await act(async () => vi.advanceTimersByTimeAsync(limit * 1_000 - 1));
@@ -157,7 +165,7 @@ describe("ExhibitSprint", () => {
     render(<ExhibitSprint datasets={exhibitDatasets} seed={0} storageFactory={() => storage} />);
     fireEvent.click(screen.getByLabelText("3"));
     fireEvent.change(screen.getByLabelText("Timing choice"), { target: { value: "untimed" } });
-    fireEvent.click(screen.getByRole("button", { name: "Start Exhibit Sprint" }));
+    await startSprint();
 
     expect(screen.getByRole("timer")).toHaveTextContent("No automatic expiry");
     expect(screen.getByTestId("exhibit-sprint-active-timing")).toHaveTextContent(
@@ -179,7 +187,7 @@ describe("ExhibitSprint", () => {
 
     await waitFor(() => expect(screen.getByLabelText("Timing choice")).toHaveValue("time_and_a_half"));
     fireEvent.change(screen.getByLabelText("Timing choice"), { target: { value: "double_time" } });
-    fireEvent.click(screen.getByRole("button", { name: "Start Exhibit Sprint" }));
+    await startSprint();
     expect(window.localStorage.getItem(timingAccommodationPreferenceKey)).toBe("time_and_a_half");
 
     first.unmount();
@@ -189,7 +197,7 @@ describe("ExhibitSprint", () => {
     fireEvent.click(screen.getByRole("checkbox", {
       name: "Remember this timing choice on this device"
     }));
-    fireEvent.click(screen.getByRole("button", { name: "Start Exhibit Sprint" }));
+    await startSprint();
 
     expect(window.localStorage.getItem(timingAccommodationPreferenceKey)).toBe("double_time");
   });
@@ -216,7 +224,7 @@ describe("ExhibitSprint", () => {
     render(<ExhibitSprint datasets={exhibitDatasets} seed={0} storageFactory={() => storage} />);
     fireEvent.click(screen.getByLabelText("3"));
     fireEvent.change(screen.getByLabelText("Timing choice"), { target: { value: "double_time" } });
-    fireEvent.click(screen.getByRole("button", { name: "Start Exhibit Sprint" }));
+    await startSprint();
 
     window.localStorage.setItem(timingAccommodationPreferenceKey, "untimed");
     window.dispatchEvent(new StorageEvent("storage", {

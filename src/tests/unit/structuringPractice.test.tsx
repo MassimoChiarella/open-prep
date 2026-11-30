@@ -16,17 +16,17 @@ it("focuses a new structure review without stealing focus when its save finishes
   function scoreStructure() {
     fireEvent.click(screen.getAllByRole("radio")[0]);
     fireEvent.click(screen.getAllByRole("checkbox")[0]);
-    const submit = screen.getByRole("button", { name: "Score Structure", exact: true });
+    const submit = screen.getByRole("button", { name: "Score Structure" });
     submit.focus();
     fireEvent.submit(submit.closest("form")!);
   }
   scoreStructure();
-  await waitFor(() => expect(screen.getByRole("heading", { name: "Structure review", exact: true })).toHaveFocus());
-  const back = screen.getByRole("link", { name: "Back to Case Practice", exact: true });
+  await waitFor(() => expect(screen.getByRole("heading", { name: "Structure review" })).toHaveFocus());
+  const back = screen.getByRole("link", { name: "Back to Case Practice" });
   back.focus();
   await act(async () => { release(); });
   expect(back).toHaveFocus();
-  fireEvent.click(screen.getByRole("button", { name: "Retry Case", exact: true }));
+  fireEvent.click(screen.getByRole("button", { name: "Retry Case" }));
   scoreStructure();
-  await waitFor(() => expect(screen.getByRole("heading", { name: "Structure review", exact: true })).toHaveFocus());
+  await waitFor(() => expect(screen.getByRole("heading", { name: "Structure review" })).toHaveFocus());
 });
