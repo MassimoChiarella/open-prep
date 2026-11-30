@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import type { MouseEventHandler } from "react";
 
 import { buttonClass, cx, uiText } from "@/components/uiStyles";
 import { useI18n } from "@/features/i18n/I18nProvider";
@@ -9,6 +10,7 @@ interface PageHeaderAction {
   documentNavigation?: boolean;
   href: string;
   label: string;
+  onClick?: MouseEventHandler<HTMLAnchorElement>;
 }
 
 interface PageHeaderProps {
@@ -34,11 +36,11 @@ export function PageHeader({ action, description, eyebrow, title }: PageHeaderPr
         <p className={cx(uiText.pageDescription, "min-w-0 max-w-md break-words")}>{t(description)}</p>
         {action !== undefined ? (
           action.documentNavigation ? (
-            <a className={buttonClass("primary", "shrink-0")} href={action.href}>
+            <a className={buttonClass("primary", "shrink-0")} href={action.href} onClick={action.onClick}>
               {t(action.label)}
             </a>
           ) : (
-            <Link className={buttonClass("primary", "shrink-0")} href={action.href}>
+            <Link className={buttonClass("primary", "shrink-0")} href={action.href} onClick={action.onClick}>
               {t(action.label)}
             </Link>
           )

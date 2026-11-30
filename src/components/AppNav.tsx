@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import type { MouseEvent } from "react";
 
+import { confirmFocusedTaskExit } from "@/components/confirmFocusedTaskExit";
 import { useI18n } from "@/features/i18n/I18nProvider";
 
 const mobilePrimaryHrefs = new Set(["/", "/drills", "/progress"]);
@@ -140,18 +140,4 @@ function NavLink({
 
 function isActive(pathname: string, href: string): boolean {
   return href === "/" ? pathname === href : pathname === href || pathname.startsWith(`${href}/`);
-}
-
-function confirmFocusedTaskExit(
-  event: MouseEvent<HTMLAnchorElement>,
-  t: ReturnType<typeof useI18n>["t"]
-): void {
-  const message = document.querySelector<HTMLElement>("[data-focused-task-exit-message]")?.dataset.focusedTaskExitMessage ?? t(
-    document.querySelector('[data-drill-save-state="error"]') === null
-      ? "Leave this active session? Submitted progress is saved on this device."
-      : "Leave this active session? Some recent progress could not be saved on this device."
-  );
-  if (!window.confirm(message)) {
-    event.preventDefault();
-  }
 }

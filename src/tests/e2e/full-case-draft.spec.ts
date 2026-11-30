@@ -3,6 +3,34 @@ import { expect, test, type Page } from "@playwright/test";
 import type { PracticeRecord } from "../../features/case-practice/practiceTypes";
 import { appDatabaseName, appDatabaseVersion } from "../../lib/storage/appStorageTypes";
 
+for (const exit of ["header", "navigation"] as const) {
+  test(`full-case ${exit} exit protects unconsented work and follows an accepted destination`, { tag: "@browser-smoke" }, async ({ page }) => {
+    await page.goto("/case-practice/simulation");
+    const optIn = page.getByRole("checkbox", { name: "Save a private draft on this device so I can resume this case." });
+    await expect(optIn).toBeEnabled();
+    await expect(optIn).not.toBeChecked();
+    const question = page.getByRole("textbox", { name: "Question 1", exact: true });
+    const text = "What is the client's target revenue and deadline?";
+    await question.fill(text);
+    const link = exit === "header"
+      ? page.locator("main > header").getByRole("link", { name: "Back to Case Practice", exact: true })
+      : page.getByTestId("focused-task-exit");
+    page.once("dialog", async (dialog) => {
+      expect(dialog.message()).toBe("Leave this case? Private draft saving is off. Any unsaved work on this page will be lost.");
+      await dialog.dismiss();
+    });
+    await link.click();
+    await expect(page).toHaveURL(/\/case-practice\/simulation\/?$/);
+    await expect(question).toHaveValue(text);
+    expect(await readPracticeRecords(page)).toEqual([]);
+
+    page.once("dialog", async (dialog) => { await dialog.accept(); });
+    await link.click();
+    await expect(page).toHaveURL(/\/case-practice\/?$/);
+    expect(await readPracticeRecords(page)).toEqual([]);
+  });
+}
+
 test("@browser-smoke full-case resume reads newer work and stale tabs cannot overwrite or recreate it", async ({ context, page }) => {
   await page.goto("/case-practice/simulation");
   const optInName = "Save a private draft on this device so I can resume this case.";

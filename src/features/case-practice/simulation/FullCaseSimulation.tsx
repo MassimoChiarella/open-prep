@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { LocalSaveNotice } from "@/components/LocalSaveNotice";
+import { confirmFocusedTaskExit } from "@/components/confirmFocusedTaskExit";
 import { PageHeader } from "@/components/PageHeader";
 import { buttonClass, cx, uiInputs, uiText } from "@/components/uiStyles";
 import {
@@ -518,7 +519,7 @@ function FullCaseSession({
   return (
     <main className="mx-auto flex w-full min-w-0 max-w-6xl flex-1 flex-col gap-8 px-4 py-8 sm:px-6 lg:px-8" data-focused-task-exit-message={t(exitMessage)}>
       <PageHeader
-        action={{ href: backHref, label: t("Back to Case Practice") }}
+        action={{ href: backHref, label: t("Back to Case Practice"), onClick: (event) => confirmFocusedTaskExit(event, t) }}
         description={t("Work from an opening hypothesis through quantitative evidence to a final recommendation. Feedback is held until the case is complete.")}
         eyebrow={t("Integrated Practice")}
         title={t("Full Case Simulation")}
