@@ -2,6 +2,7 @@ import { subscribeToLocalDataInvalidation } from "@/features/settings/localDataI
 import {
   appDatabaseName,
   appDatabaseVersion,
+  drillDraftIndexName,
   appCoordinationStoreName,
   AppStorageConflictError,
   appStoreIndexNames,
@@ -102,6 +103,37 @@ class IndexedDbAppStorage implements AppStorage {
       } });
       transaction.onerror = () => reject(transaction.error ?? new Error("Session read failed."));
       transaction.onabort = () => reject(transaction.error ?? new Error("Session read aborted."));
+    });
+  }
+
+  async getLatestDrillDraft(draftKey: string): Promise<import("@/lib/storage/appStorageTypes").StoredDrillSession | undefined> {
+    await this.getGeneration();
+    const database = await this.openDatabase();
+    return new Promise((resolve, reject) => {
+      const transaction = database.transaction("drill_sessions", "readonly");
+      const request = transaction.objectStore("drill_sessions").index(drillDraftIndexName).openCursor(IDBKeyRange.only(draftKey));
+      let latest: import("@/lib/storage/appStorageTypes").StoredDrillSession | undefined;
+      const abort = (error: unknown) => {
+        try { transaction.abort(); } catch { /* An already-finished read cannot continue. */ }
+        reject(error);
+      };
+      transaction.oncomplete = () => resolve(latest);
+      transaction.onerror = () => reject(transaction.error ?? new Error("Drill draft lookup failed."));
+      transaction.onabort = () => reject(transaction.error ?? new Error("Drill draft lookup aborted."));
+      request.onerror = () => abort(request.error ?? new Error("Drill draft lookup request failed."));
+      request.onsuccess = () => {
+        try {
+          const cursor = request.result;
+          if (cursor === null) return;
+          const value = cursor.value as import("@/lib/storage/appStorageTypes").StoredDrillSession;
+          const key = [value.updatedAt, value.id];
+          let indexed = true;
+          try { this.indexedDbFactory.cmp(key, key); } catch { indexed = false; }
+          if (indexed && value.score === undefined && Array.isArray(value.questions) && value.questions.length > 0 &&
+              (latest === undefined || compareTimestampIndexKeys(key, [latest.updatedAt, latest.id], (left, right) => this.indexedDbFactory.cmp(left, right)) > 0)) latest = value;
+          cursor.continue();
+        } catch (error) { abort(error); }
+      };
     });
   }
 
@@ -374,6 +406,7 @@ class IndexedDbAppStorage implements AppStorage {
               result = decision.result;
               const nextGeneration = generation + (options.advanceGeneration ? 1 : 0);
               let index = 0;
+              let practiceRevisionEpoch = 0;
               const enqueue = () => {
                 try {
                   let last: IDBRequest | undefined;
@@ -389,6 +422,11 @@ class IndexedDbAppStorage implements AppStorage {
                         revisions.clear();
                         metadata.delete(IDBKeyRange.bound("session:", "session;", false, true));
                         metadata.put({ id: lifecycleMetadataKey, generation: nextGeneration });
+                      }
+                      if (operation.storeName === "practice_records" && options.advanceGeneration) {
+                        practiceRevisions.clear();
+                        practiceRevisionEpoch += 1;
+                        metadata.delete(IDBKeyRange.bound("practice:", "practice;", false, true));
                       }
                     } else if (operation.type === "delete") {
                       last = store.delete(operation.key);
@@ -413,8 +451,10 @@ class IndexedDbAppStorage implements AppStorage {
                       const id = String(operation.type === "put" ? operation.value.id : operation.key);
                       if (isPrivateDraftKey(id) || (operation.type === "put" && operation.value.kind === "fit_story") ||
                           records.practice_records?.some((record) => record.id === id && record.kind === "fit_story")) {
+                        const revisionEpoch = practiceRevisionEpoch;
                         const request = metadata.get(practiceRevisionKey(id));
                         request.onsuccess = () => {
+                          if (revisionEpoch !== practiceRevisionEpoch) return;
                           const revision = (practiceRevisions.get(id) ?? request.result?.revision ?? 0) + 1;
                           practiceRevisions.set(id, revision);
                           // Retain deletion revisions so stale editors cannot recreate private work.
@@ -620,6 +660,9 @@ function upgradeDatabase(database: IDBDatabase, transaction: IDBTransaction | nu
   }
 
   const drillSessionStore = transaction.objectStore("drill_sessions");
+  if (!drillSessionStore.indexNames.contains(drillDraftIndexName)) {
+    drillSessionStore.createIndex(drillDraftIndexName, "draftKey");
+  }
   if (!drillSessionStore.indexNames.contains(appStoreIndexNames.drill_sessions)) {
     drillSessionStore.createIndex(appStoreIndexNames.drill_sessions, ["updatedAt", "id"]);
   }

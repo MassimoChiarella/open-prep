@@ -45,6 +45,15 @@ export class MemoryAppStorage implements AppStorage {
     } };
   }
 
+  async getLatestDrillDraft(draftKey: string): Promise<import("@/lib/storage/appStorageTypes").StoredDrillSession | undefined> {
+    let latest: import("@/lib/storage/appStorageTypes").StoredDrillSession | undefined;
+    for (const record of this.getStore("drill_sessions").values()) {
+      if (record.draftKey !== draftKey || record.updatedAt === undefined || record.score !== undefined || !Array.isArray(record.questions) || record.questions.length === 0) continue;
+      if (latest === undefined || compareTimestampIndexKeys([record.updatedAt, record.id], [latest.updatedAt, latest.id], compareKeys) > 0) latest = record;
+    }
+    return latest === undefined ? undefined : structuredClone(latest);
+  }
+
   async atomic<TResult>(options: AppStorageAtomicOptions, decide: (view: AppStorageAtomicView) => AppStorageAtomicDecision<TResult>): Promise<TResult> {
     if (options.expectedGeneration !== undefined && options.expectedGeneration !== this.coordination.generation) {
       throw new AppStorageConflictError("generation");
@@ -60,7 +69,7 @@ export class MemoryAppStorage implements AppStorage {
     for (const operation of decision.operations) {
       if (!options.stores.includes(operation.storeName)) throw new Error(`Atomic write store was not declared: ${operation.storeName}.`);
     }
-    this.applyOperations(decision.operations);
+    this.applyOperations(decision.operations, options.advanceGeneration === true);
     if (options.advanceGeneration) this.coordination.generation += 1;
     return decision.result;
   }
@@ -160,7 +169,7 @@ export class MemoryAppStorage implements AppStorage {
     await this.atomic({ ...options, stores: [...new Set(operations.map(({ storeName }) => storeName))] }, () => ({ operations, result: undefined }));
   }
 
-  private applyOperations(operations: readonly AppStorageMutation[]): void {
+  private applyOperations(operations: readonly AppStorageMutation[], advanceGeneration: boolean): void {
     const staged = new Map<AppStoreName, Map<IDBValidKey, AppDatabaseSchema[AppStoreName]>>();
     const revisions = new Map(this.coordination.revisions);
     const practiceRevisions = new Map(this.coordination.practiceRevisions);
@@ -188,6 +197,7 @@ export class MemoryAppStorage implements AppStorage {
       if (operation.type === "clear") {
         store.clear();
         if (operation.storeName === "drill_sessions") revisions.clear();
+        if (operation.storeName === "practice_records" && advanceGeneration) practiceRevisions.clear();
       } else if (operation.type === "delete") {
         store.delete(operation.key);
         if (operation.storeName === "drill_sessions") revisions.delete(String(operation.key));

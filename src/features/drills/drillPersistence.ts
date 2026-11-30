@@ -52,32 +52,15 @@ export async function loadInProgressDrillSession(
   storage: AppStorage,
   draftKey: string
 ): Promise<{ questions: Question[]; session: DrillSession; questionStartedAtMs?: number; token: DrillSessionWriteToken } | undefined> {
-  let afterKey: IDBValidKey | undefined;
-  let draft: (StoredDrillSession & { questions: Question[] }) | undefined;
+  const candidate = await storage.getLatestDrillDraft(draftKey);
 
-  do {
-    const page = await storage.getPage("drill_sessions", appStoreIndexNames.drill_sessions, {
-      ...(afterKey === undefined ? {} : { afterKey }),
-      direction: "prev",
-      limit: historyPageSize
-    });
-    draft = page.values.find(
-      (session): session is StoredDrillSession & { questions: Question[] } =>
-        session.draftKey === draftKey &&
-        session.score === undefined &&
-        Array.isArray(session.questions) &&
-        session.questions.length > 0
-    );
-    afterKey = page.continuationKey;
-  } while (draft === undefined && afterKey !== undefined);
-
-  if (draft === undefined) {
+  if (candidate === undefined) {
     return undefined;
   }
 
-  const current = await storage.getDrillSession(draft.id);
+  const current = await storage.getDrillSession(candidate.id);
   if (current.session === undefined || current.session.score !== undefined || current.session.draftKey !== draftKey || !current.session.questions?.length) return undefined;
-  draft = current.session as StoredDrillSession & { questions: Question[] };
+  const draft = current.session as StoredDrillSession & { questions: Question[] };
 
   return {
     token: current.token,

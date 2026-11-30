@@ -33,6 +33,11 @@ async function seedHistoricalStorage(page: Page, stores: Partial<Record<AppStore
         ["drill_sessions", "updatedAt", "updated_at_id"], ["responses", "submittedAt", "submitted_at_id"],
         ["benchmark_results", "completedAt", "completed_at_id"], ["question_packs", "importedAt", "imported_at_id"]
       ]) request.transaction!.objectStore(name).createIndex(index, [field, "id"]);
+      if (version >= 12) {
+        const practice = request.transaction!.objectStore("practice_records");
+        practice.createIndex("kind", "kind");
+        practice.createIndex("kind_module", ["kind", "module"]);
+      }
       for (const [name, records] of Object.entries(stores)) {
         for (const record of records ?? []) request.transaction!.objectStore(name).put(record);
       }
@@ -46,6 +51,148 @@ function chronologyBenchmark(id: string, completedAt: string): BenchmarkResultRe
   return { id, completedAt, benchmarkId: "beginner", difficulty: "beginner", sessionId: id,
     score: { accuracy: 1, averageTimeSeconds: 1, categoryBreakdown: [], correctCount: 1, errorBreakdown: [], incorrectCount: 0, totalScore: 100 } };
 }
+
+test("@browser-smoke native v13 draft-key index backfills v12 history and avoids unrelated session reads", async ({ page }) => {
+  await prepare(page);
+  const original = await page.evaluate(() => {
+    const created = window.storageTestApi.createDrillSession({ seed: "indexed-draft", startedAt: "2026-11-30T12:00:00.000Z", settings: { questionCount: 1, tags: ["addition"] } });
+    return { ...created.session, questions: created.questions, draftKey: "requested", updatedAt: "2026-11-30T12:00:00.000Z" };
+  });
+  const matching = [
+    { ...original, id: "offset", updatedAt: "2026-11-30T10:00:00-04:00" },
+    { ...original, id: "older", updatedAt: "2026-11-30T13:00:00Z" },
+    { ...original, id: "tie_Z", updatedAt: "+010000-01-01T00:00:00.000Z" },
+    { ...original, id: "tie_a", updatedAt: "+010000-01-01T00:00:00.000Z" },
+    { ...original, id: "empty", updatedAt: "+020000-01-01T00:00:00.000Z", questions: [] },
+    { ...original, id: "completed", updatedAt: "+020000-01-01T00:00:00.000Z", score: chronologyBenchmark("unused", original.updatedAt).score }
+  ];
+  await seedHistoricalStorage(page, { drill_sessions: [...matching,
+    ...Array.from({ length: 1200 }, (_, index) => ({ ...original, id: `unrelated-${index}`, draftKey: "other" }))
+  ] }, 12);
+  const outcome = await page.evaluate(async () => {
+    const api = window.storageTestApi;
+    const storage = api.createIndexedDbAppStorage();
+    await storage.getGeneration();
+    const originalGetAll = IDBObjectStore.prototype.getAll;
+    const originalStoreCursor = IDBObjectStore.prototype.openCursor;
+    const originalIndexCursor = IDBIndex.prototype.openCursor;
+    const queries: Array<{ name: string; count: number }> = [];
+    IDBObjectStore.prototype.getAll = function (...args) {
+      if (this.name === "drill_sessions") throw new Error("Unexpected full session read");
+      return originalGetAll.apply(this, args);
+    };
+    IDBObjectStore.prototype.openCursor = function (...args) {
+      if (this.name === "drill_sessions") throw new Error("Unexpected full session cursor");
+      return originalStoreCursor.apply(this, args);
+    };
+    IDBIndex.prototype.openCursor = function (...args) {
+      const request = originalIndexCursor.apply(this, args);
+      if (this.objectStore.name === "drill_sessions") {
+        const query = { name: this.name, count: 0 };
+        queries.push(query);
+        request.addEventListener("success", () => { if (request.result !== null) query.count += 1; });
+      }
+      return request;
+    };
+    try {
+      const first = await storage.getLatestDrillDraft("requested");
+      const missing = await storage.getLatestDrillDraft("missing");
+      const getCurrent = storage.getDrillSession.bind(storage);
+      storage.getDrillSession = async (id) => {
+        await storage.put("drill_sessions", { ...first!, activeQuestionStartedAt: "2026-11-30T12:01:00.000Z" });
+        return getCurrent(id);
+      };
+      const resumed = await api.loadInProgressDrillSession(storage, "requested");
+      const originalContinue = IDBCursor.prototype.continue;
+      let cursorError;
+      IDBCursor.prototype.continue = function () { throw new DOMException("Synthetic draft cursor fault", "UnknownError"); };
+      try { await storage.getLatestDrillDraft("requested"); }
+      catch (error) { cursorError = (error as Error).name; }
+      finally { IDBCursor.prototype.continue = originalContinue; }
+      const metadata = await new Promise<{ version: number; indexes: string[] }>((resolve, reject) => {
+        const request = indexedDB.open(api.appDatabaseName);
+        request.onerror = () => reject(request.error);
+        request.onsuccess = () => {
+          const database = request.result;
+          const transaction = database.transaction("drill_sessions");
+          const indexes = Array.from(transaction.objectStore("drill_sessions").indexNames);
+          transaction.oncomplete = () => { database.close(); resolve({ version: database.version, indexes }); };
+          transaction.onerror = transaction.onabort = () => { database.close(); reject(transaction.error); };
+        };
+      });
+      return { firstId: first?.id, missing: missing?.id, resumed, queries, cursorError, metadata, count: await storage.count("drill_sessions") };
+    } finally {
+      IDBObjectStore.prototype.getAll = originalGetAll;
+      IDBObjectStore.prototype.openCursor = originalStoreCursor;
+      IDBIndex.prototype.openCursor = originalIndexCursor;
+      storage.close();
+    }
+  });
+  expect(outcome.firstId).toBe("tie_a");
+  expect(outcome.missing).toBeUndefined();
+  expect(outcome.resumed).toMatchObject({ session: { id: "tie_a" }, token: { generation: 0, revision: 1, exists: true }, questionStartedAtMs: Date.parse("2026-11-30T12:01:00.000Z") });
+  expect(outcome.queries).toEqual([{ name: "draft_key", count: 6 }, { name: "draft_key", count: 0 }, { name: "draft_key", count: 6 }, { name: "draft_key", count: 1 }]);
+  expect(outcome.cursorError).toBe("UnknownError");
+  expect(outcome.metadata).toEqual({ version: appDatabaseVersion, indexes: ["draft_key", "updated_at_id"] });
+  expect(outcome.count).toBe(1206);
+});
+
+test("@browser-smoke native generation-advancing clear removes private revision IDs and preserves stale-token safety", async ({ page }) => {
+  await prepare(page);
+  const outcome = await page.evaluate(async () => {
+    const api = window.storageTestApi;
+    const storage = api.createIndexedDbAppStorage();
+    const story = api.createFitStoryRecord({ title: "Launch", competency: "leadership", situation: "Delay", task: "Recover", action: "Plan", result: "Delivered", reflection: "Align" }, "2026-11-30T12:00:00.000Z", "private arbitrary imported ID");
+    const readMetadata = () => new Promise<Array<{ id: string; revision?: number; generation?: number }>>((resolve, reject) => {
+      const request = indexedDB.open(api.appDatabaseName);
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const database = request.result;
+        const transaction = database.transaction("_coordination");
+        const rows = transaction.objectStore("_coordination").getAll();
+        transaction.oncomplete = () => { database.close(); resolve(rows.result); };
+        transaction.onerror = transaction.onabort = () => { database.close(); reject(transaction.error); };
+      };
+    });
+    try {
+      const first = await api.saveFitStory(storage, story);
+      const deleted = await api.deleteFitStory(storage, story.id, first);
+      const ordinaryDelete = await readMetadata();
+      await api.saveFitStory(storage, story, deleted);
+      await storage.clear("practice_records");
+      const ordinaryClear = await readMetadata();
+      const beforeFailure = await readMetadata();
+      const originalPut = IDBObjectStore.prototype.put;
+      IDBObjectStore.prototype.put = function (...args) {
+        if (this.name === "practice_records") throw new DOMException("Synthetic replacement fault", "QuotaExceededError");
+        return originalPut.apply(this, args);
+      };
+      let rollbackError;
+      try { await storage.replaceSnapshot({ practice_records: [story] }); }
+      catch (error) { rollbackError = (error as Error).name; }
+      finally { IDBObjectStore.prototype.put = originalPut; }
+      const afterFailure = await readMetadata();
+      await storage.clearAll();
+      const cleared = await readMetadata();
+      let staleReason;
+      try { await api.saveFitStory(storage, story, first); }
+      catch (error) { staleReason = (error as { reason?: string }).reason; }
+      const fresh = await api.saveFitStory(storage, story, { generation: 1, revision: 0, exists: false });
+      await storage.mutate([{ storeName: "practice_records", type: "put", value: { ...story, id: "ephemeral private ID" } }, { storeName: "practice_records", type: "clear" }, { storeName: "practice_records", type: "put", value: story }], { advanceGeneration: true, expectedGeneration: 1 });
+      const replaced = await readMetadata();
+      return { id: story.id, ordinaryDelete, ordinaryClear, beforeFailure, afterFailure, rollbackError, cleared, staleReason, fresh, replaced, saved: await storage.get("practice_records", story.id) };
+    } finally { storage.close(); }
+  });
+  expect(outcome.ordinaryDelete).toContainEqual({ id: `practice:${outcome.id}`, revision: 2 });
+  expect(outcome.ordinaryClear).toContainEqual({ id: `practice:${outcome.id}`, revision: 3 });
+  expect(outcome.rollbackError).toBe("QuotaExceededError");
+  expect(outcome.afterFailure).toEqual(outcome.beforeFailure);
+  expect(outcome.cleared).toEqual([{ id: "lifecycle", generation: 1 }]);
+  expect(outcome.staleReason).toBe("generation");
+  expect(outcome.fresh).toEqual({ generation: 1, revision: 1, exists: true });
+  expect(outcome.replaced).toEqual([{ id: "lifecycle", generation: 2 }, { id: `practice:${outcome.id}`, revision: 1 }]);
+  expect(outcome.saved?.id).toBe(outcome.id);
+});
 
 test("@browser-smoke native version11 migrates offsets without changing private dates and keeps ordinary paging indexed", async ({ page }) => {
   await prepare(page);

@@ -26,7 +26,8 @@ import type {
 } from "@/lib/domain";
 
 export const appDatabaseName = "consulting_math_drill_tool";
-export const appDatabaseVersion = 12;
+export const appDatabaseVersion = 13;
+export const drillDraftIndexName = "draft_key";
 // Coordination is local to this database and is deliberately absent from learner exports.
 export const appCoordinationStoreName = "_coordination";
 
@@ -370,6 +371,7 @@ export class AppStorageConflictError extends Error {
 
 export interface AppStorage {
   getGeneration(): Promise<number>;
+  getLatestDrillDraft(draftKey: string): Promise<StoredDrillSession | undefined>;
   getDrillSession(id: string): Promise<{ session?: StoredDrillSession; token: DrillSessionWriteToken }>;
   atomic<TResult>(
     options: AppStorageAtomicOptions,

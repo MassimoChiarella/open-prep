@@ -22,8 +22,8 @@ describe("drill recovery and timing", () => {
     const fresh = createDrillSession({ seed: "recover-fresh", sessionId: "fresh-attempt", settings });
     let release!: () => void;
     const gate = new Promise<void>((resolve) => { release = resolve; });
-    const getPage = storage.getPage.bind(storage);
-    vi.spyOn(storage, "getPage").mockImplementationOnce(async (...args) => { await gate; return getPage(...args); });
+    const getLatestDrillDraft = storage.getLatestDrillDraft.bind(storage);
+    vi.spyOn(storage, "getLatestDrillDraft").mockImplementationOnce(async (...args) => { await gate; return getLatestDrillDraft(...args); });
     render(<ActiveDrillSession initialSession={fresh.session} questions={fresh.questions} storageFactory={() => storage} />);
 
     expect(screen.getByLabelText("Answer")).toBeDisabled();
@@ -57,8 +57,8 @@ describe("drill recovery and timing", () => {
     });
     let release!: () => void;
     const gate = new Promise<void>((resolve) => { release = resolve; });
-    const getPage = storage.getPage.bind(storage);
-    vi.spyOn(storage, "getPage").mockImplementationOnce(async (...args) => { await gate; return getPage(...args); });
+    const getLatestDrillDraft = storage.getLatestDrillDraft.bind(storage);
+    vi.spyOn(storage, "getLatestDrillDraft").mockImplementationOnce(async (...args) => { await gate; return getLatestDrillDraft(...args); });
     await act(async () => { render(<ActiveDrillSession initialSession={created.session} questions={created.questions} storageFactory={() => storage} />); });
     await act(async () => { await vi.advanceTimersByTimeAsync(25_000); });
     expect(screen.getByLabelText("Answer")).toBeDisabled();
@@ -81,8 +81,8 @@ describe("drill recovery and timing", () => {
     } });
     let release!: () => void;
     const gate = new Promise<void>((resolve) => { release = resolve; });
-    const getPage = storage.getPage.bind(storage);
-    vi.spyOn(storage, "getPage").mockImplementationOnce(async (...args) => { await gate; return getPage(...args); });
+    const getLatestDrillDraft = storage.getLatestDrillDraft.bind(storage);
+    vi.spyOn(storage, "getLatestDrillDraft").mockImplementationOnce(async (...args) => { await gate; return getLatestDrillDraft(...args); });
     await act(async () => { render(<ActiveDrillSession initialSession={created.session} questions={created.questions} storageFactory={() => storage} />); });
     vi.setSystemTime(start.getTime() + 25_000);
     await act(async () => release());
@@ -101,18 +101,18 @@ describe("drill recovery and timing", () => {
     const created = createDrillSession({ seed: "startup-retry", settings: {
       questionCount: 1, tags: ["addition"], feedbackMode: "end_of_session"
     } });
-    vi.spyOn(storage, "getPage").mockRejectedValueOnce(new Error("Read unavailable"));
+    vi.spyOn(storage, "getLatestDrillDraft").mockRejectedValueOnce(new Error("Read unavailable"));
     const storageFactory = () => storage;
     render(<ActiveDrillSession initialSession={created.session} questions={created.questions} storageFactory={storageFactory} />);
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not read saved session history");
     expect(screen.getByLabelText("Answer")).toBeDisabled();
     expect(await storage.getAll("drill_sessions")).toHaveLength(0);
 
-    fireEvent.click(screen.getByRole("button", { name: "Retry", exact: true }));
+    fireEvent.click(screen.getByRole("button", { name: /^Retry$/u }));
     const answer = screen.getByLabelText("Answer");
     await waitFor(() => expect(answer).toBeEnabled());
     fireEvent.change(answer, { target: { value: String(created.questions[0].answer.value) } });
-    fireEvent.click(screen.getByRole("button", { name: "Submit", exact: true }));
+    fireEvent.click(screen.getByRole("button", { name: /^Submit$/u }));
     expect(await screen.findByText("Session saved on this device.")).toBeInTheDocument();
     expect((await storage.get("drill_sessions", created.session.id))?.score?.correctCount).toBe(1);
   });

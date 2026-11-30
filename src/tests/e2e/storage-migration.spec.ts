@@ -8,6 +8,7 @@ import {
   appDatabaseName,
   appDatabaseVersion,
   appCoordinationStoreName,
+  drillDraftIndexName,
   appStoreIndexNames,
   appStoreNames
 } from "../../lib/storage/appStorageTypes";
@@ -60,6 +61,11 @@ const progressExportV3 = readJson<unknown>("progress-export-v3.json");
 const progressExportV4 = readJson<unknown>("progress-export-v4.json");
 
 const currentIndexes = [
+  {
+    keyPath: "draftKey",
+    name: drillDraftIndexName,
+    storeName: "drill_sessions"
+  },
   {
     keyPath: ["updatedAt", "id"],
     name: appStoreIndexNames.drill_sessions,
