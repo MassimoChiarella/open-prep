@@ -3,6 +3,37 @@ import type { PartialMessageCatalog } from "@/features/i18n/i18n";
 type Translations = readonly [string, string, string, string, string, string, string, string, string];
 
 const keys: Record<string, Translations> = {
+  "The active question pool has no questions in this focus area. Choose different drill settings or update your question pool in Settings.": [
+    "El banco de preguntas activo no contiene preguntas de esta área. Elige otros ajustes de práctica o actualiza el banco de preguntas en Configuración.",
+    "La banque de questions active ne contient aucune question dans ce domaine. Choisissez d’autres réglages d’exercice ou modifiez votre banque de questions dans les paramètres.",
+    "Der aktive Fragenpool enthält keine Fragen zu diesem Schwerpunkt. Wählen Sie andere Übungseinstellungen oder ändern Sie Ihren Fragenpool in den Einstellungen.",
+    "O banco de perguntas ativo não contém perguntas nesta área. Escolha outras configurações de prática ou atualize seu banco de perguntas nas Configurações.",
+    "当前题库中没有此重点领域的题目。请选择其他练习设置，或在“设置”中更新题库。",
+    "目前題庫中沒有此重點領域的題目。請選擇其他練習設定，或在「設定」中更新題庫。",
+    "現在の問題プールには、この重点分野の問題がありません。練習設定を変更するか、「設定」で問題プールを更新してください。",
+    "لا توجد في مجموعة الأسئلة النشطة أسئلة في هذا المجال. اختر إعدادات تدريب أخرى أو حدّث مجموعة الأسئلة في الإعدادات.",
+    "सक्रिय प्रश्न संग्रह में इस विषय के प्रश्न नहीं हैं। अभ्यास की दूसरी सेटिंग चुनें या सेटिंग में अपना प्रश्न संग्रह अपडेट करें।"
+  ],
+  "The chart could not load. You can use the table below.": [
+    "No se pudo cargar el gráfico. Puedes usar la tabla de abajo.",
+    "Le graphique n’a pas pu être chargé. Vous pouvez utiliser le tableau ci-dessous.",
+    "Das Diagramm konnte nicht geladen werden. Sie können die Tabelle unten verwenden.",
+    "Não foi possível carregar o gráfico. Você pode usar a tabela abaixo.",
+    "图表无法加载。您可以使用下方的表格。", "圖表無法載入。您可以使用下方的表格。",
+    "グラフを読み込めませんでした。下の表をご利用いただけます。",
+    "تعذر تحميل الرسم البياني. يمكنك استخدام الجدول أدناه.",
+    "चार्ट लोड नहीं हो सका। आप नीचे दी गई तालिका का उपयोग कर सकते हैं।"
+  ],
+  "The chart could not load. Retry to start the sprint.": [
+    "No se pudo cargar el gráfico. Vuelve a intentarlo para iniciar la práctica rápida.",
+    "Le graphique n’a pas pu être chargé. Réessayez pour commencer l’exercice rapide.",
+    "Das Diagramm konnte nicht geladen werden. Versuchen Sie es erneut, um den Sprint zu starten.",
+    "Não foi possível carregar o gráfico. Tente novamente para iniciar a prática rápida.",
+    "图表无法加载。请重试以开始冲刺练习。", "圖表無法載入。請重試以開始衝刺練習。",
+    "グラフを読み込めませんでした。もう一度試してスプリントを開始してください。",
+    "تعذر تحميل الرسم البياني. أعد المحاولة لبدء التدريب السريع.",
+    "चार्ट लोड नहीं हो सका। स्प्रिंट शुरू करने के लिए फिर से प्रयास करें।"
+  ],
   "{skill} accuracy": ["Precisión en {skill}", "Précision en {skill}", "Genauigkeit: {skill}", "Precisão em {skill}", "{skill}准确率", "{skill}準確率", "{skill}の正答率", "دقة {skill}", "{skill} की सटीकता"],
   "{skill} fastest correct pace": ["Mejor ritmo con respuestas correctas en {skill}", "Meilleur rythme de réponses correctes en {skill}", "Schnellstes korrektes Tempo: {skill}", "Melhor ritmo de respostas corretas em {skill}", "{skill}最快正确答题速度", "{skill}最快正確答題速度", "{skill}の最速正答ペース", "أسرع وتيرة صحيحة في {skill}", "{skill} में सही उत्तरों की सबसे तेज़ गति"],
   "Best benchmark score": ["Mejor puntuación de evaluación", "Meilleur score d’évaluation", "Beste Benchmark-Punktzahl", "Melhor pontuação de avaliação", "最佳基准测试分数", "最佳基準測試分數", "ベンチマークの最高スコア", "أفضل نتيجة للاختبار المعياري", "सर्वश्रेष्ठ बेंचमार्क स्कोर"],

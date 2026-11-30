@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { ExhibitAnswerInput } from "@/features/exhibits/ExhibitAnswerInput";
-import { LazyExhibitChart } from "@/features/exhibits/LazyExhibitChart";
+import { LazyExhibitChart, prepareExhibitChart } from "@/features/exhibits/LazyExhibitChart";
 import { isExhibitChartDataset } from "@/features/exhibits/exhibitChartData";
 import {
   isExhibitMultipleChoiceQuestion,
@@ -84,6 +84,7 @@ export function ExhibitSprint({
     [datasets, questionCount, sprintSeed]
   );
   const [phase, setPhase] = useState<SprintPhase>("setup");
+  const [startStatus, setStartStatus] = useState<"loading" | "error">();
   const [questionIndex, setQuestionIndex] = useState(0);
   const [answerDraft, setAnswerDraft] = useState("");
   const [answerLocale, setAnswerLocale] = useState<string>(locale);
@@ -246,7 +247,7 @@ export function ExhibitSprint({
             {t("Each question keeps its authored Standard limit and saves locally.")}
           </p>
         </div>
-        <fieldset className="grid gap-2">
+        <fieldset className="grid gap-2" disabled={startStatus === "loading"}>
           <legend className="text-sm font-semibold text-ink">{t("Questions")}</legend>
           <div className="flex flex-wrap gap-2">
             {exhibitSprintQuestionCounts.map((count) => (
@@ -267,16 +268,29 @@ export function ExhibitSprint({
           </div>
         </fieldset>
         <TimingAccommodationControl
+          disabled={startStatus === "loading"}
           onChange={setSelectedTimingAccommodation}
           onRememberChange={setRememberTiming}
           remember={rememberTiming}
           value={timingAccommodation}
         />
         <button
-          className="inline-flex min-h-11 w-fit items-center justify-center rounded-md bg-ink px-5 text-sm font-semibold text-white transition hover:bg-teal motion-reduce:transform-none active:scale-[0.98]"
-          onClick={() => {
+          className="inline-flex min-h-11 w-fit items-center justify-center rounded-md bg-ink px-5 text-sm font-semibold text-white transition hover:bg-teal motion-reduce:transform-none active:scale-[0.98] disabled:opacity-60"
+          disabled={startStatus === "loading"}
+          onClick={async () => {
             const nextSeed = seed ?? nextLocalPracticeNonce("exhibit-sprint");
             const nextItems = buildExhibitSprintItems(datasets, questionCount, nextSeed);
+
+            if (nextItems.some(({ dataset }) => isExhibitChartDataset(dataset))) {
+              setStartStatus("loading");
+              try {
+                await prepareExhibitChart();
+              } catch {
+                setStartStatus("error");
+                return;
+              }
+            }
+
             const startedAtMs = Date.now();
 
             if (rememberTiming) {
@@ -299,12 +313,15 @@ export function ExhibitSprint({
             warningAnnouncedRef.current = false;
             questionStartedAtMsRef.current = startedAtMs;
             startedAtRef.current = new Date(startedAtMs).toISOString();
+            setStartStatus(undefined);
             setPhase("active");
           }}
           type="button"
         >
           {t("Start Exhibit Sprint")}
         </button>
+        {startStatus === "loading" ? <p role="status">{t("Loading exhibit practice...")}</p> : null}
+        {startStatus === "error" ? <p role="alert">{t("The chart could not load. Retry to start the sprint.")}</p> : null}
       </section>
     );
   }

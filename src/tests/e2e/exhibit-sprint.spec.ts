@@ -1,3 +1,4 @@
+import { readdir, readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 
 test("a user completes a deterministic three-question Exhibit Sprint", async ({ page }) => {
@@ -69,4 +70,57 @@ test("a desktop sprint keeps the exhibit and response in two columns", async ({ 
   expect(response).not.toBeNull();
   expect(Math.abs((exhibit?.y ?? 0) - (response?.y ?? 0))).toBeLessThan(2);
   expect(response?.x ?? 0).toBeGreaterThan((exhibit?.x ?? 0) + (exhibit?.width ?? 0));
+});
+
+test.describe("lazy chart delivery", () => {
+  test.use({ serviceWorkers: "block" });
+
+  test("a delayed or failed chart download does not consume the sprint allowance", async ({ page }) => {
+    const directory = "out/_next/static/chunks";
+    const chartPaths = new Set<string>();
+    for (const name of await readdir(directory)) {
+      if (name.endsWith(".js") && (await readFile(`${directory}/${name}`)).includes("recharts-wrapper")) {
+        chartPaths.add(`/_next/static/chunks/${name}`);
+      }
+    }
+    expect(chartPaths.size).toBeGreaterThan(0);
+
+    const now = Date.parse("2026-11-30T12:00:00Z");
+    await page.clock.setFixedTime(now);
+    await page.goto("/exhibits/sprint/");
+    const start = page.getByRole("button", { name: "Start Exhibit Sprint" });
+    await expect(start).toBeEnabled();
+    await page.getByLabel("3").check();
+
+    let intercepted = false;
+    let rejectDownload = true;
+    const held = Promise.withResolvers<void>();
+    await page.route("**/_next/static/chunks/*.js", async (route) => {
+      if (rejectDownload && chartPaths.has(new URL(route.request().url()).pathname)) {
+        intercepted = true;
+        await held.promise;
+        await route.abort();
+      } else {
+        await route.continue();
+      }
+    });
+    await start.click();
+    try {
+      await expect.poll(() => intercepted).toBe(true);
+      await page.clock.setFixedTime(now + 65_000);
+      await expect(start).toBeDisabled();
+      await expect(page.getByRole("timer")).toHaveCount(0);
+    } finally {
+      held.resolve();
+    }
+
+    await expect(page.getByRole("alert")).toContainText("The chart could not load.");
+    await expect(start).toBeEnabled();
+    rejectDownload = false;
+    await start.click();
+    await expect(page.getByRole("timer")).toHaveText("1:00 remaining");
+    await expect(page.locator('[data-testid^="exhibit-chart-canvas-"]')).toBeVisible();
+    await expect(page.getByRole("textbox", { name: "Answer", exact: true })).toBeEnabled();
+    await expect(page.getByTestId("exhibit-sprint-feedback")).toHaveCount(0);
+  });
 });
