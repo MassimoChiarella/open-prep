@@ -11,6 +11,7 @@ describe("conflicting drill views", () => {
     const factory = () => storage;
     const first = render(<ActiveDrillSession initialSession={created.session} questions={created.questions} storageFactory={factory} />);
     await waitFor(async () => expect((await storage.getDrillSession(created.session.id)).token.revision).toBe(1));
+    const firstStartedAt = (await storage.get("drill_sessions", created.session.id))?.startedAt;
     const second = render(<ActiveDrillSession initialSession={created.session} questions={created.questions} storageFactory={factory} />);
     await waitFor(async () => expect((await storage.getDrillSession(created.session.id)).token.revision).toBe(2));
     const left = within(first.container);
@@ -33,7 +34,7 @@ describe("conflicting drill views", () => {
       const copy = (await storage.getAll("drill_sessions")).find((item) => item.id !== created.session.id)!;
       expect(copy.responses).toHaveLength(1);
       expect(copy.responses[0].rawInput).toBe("0");
-      expect(copy.startedAt).toBe(created.session.startedAt);
+      expect(copy.startedAt).toBe(firstStartedAt);
       expect(copy.questions).toEqual(created.questions);
     }
     expect(await storage.get("drill_sessions", created.session.id)).toEqual(winner);

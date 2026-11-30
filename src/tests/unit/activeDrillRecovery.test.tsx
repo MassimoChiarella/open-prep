@@ -71,13 +71,13 @@ describe("drill recovery and timing", () => {
     expect(screen.queryByText(/This attempt changed in another tab/)).not.toBeInTheDocument();
   });
 
-  it("refreshes a fresh timed attempt's clock as soon as a delayed empty recovery resolves", async () => {
+  it.each(["per_question", "session"] as const)("starts a fresh %s timer only when recovery resolves", async (timeMode) => {
     vi.useFakeTimers();
     const start = new Date("2026-10-04T00:00:00Z");
     vi.setSystemTime(start);
     const storage = new MemoryAppStorage();
     const created = createDrillSession({ seed: "fresh-delayed-timer", startedAt: start.toISOString(), settings: {
-      questionCount: 2, tags: ["addition"], timeMode: "per_question", secondsPerQuestion: 20
+      questionCount: 2, tags: ["addition"], timeMode, secondsPerQuestion: 20, totalSessionSeconds: 120
     } });
     let release!: () => void;
     const gate = new Promise<void>((resolve) => { release = resolve; });
@@ -86,11 +86,35 @@ describe("drill recovery and timing", () => {
     await act(async () => { render(<ActiveDrillSession initialSession={created.session} questions={created.questions} storageFactory={() => storage} />); });
     vi.setSystemTime(start.getTime() + 25_000);
     await act(async () => release());
-    expect(screen.getByRole("timer", { name: "Time remaining 0:00" })).toBeInTheDocument();
-    expect(screen.getByLabelText("Answer")).toBeDisabled();
+    expect(screen.getByRole("timer", { name: timeMode === "session" ? "Time remaining 2:00" : "Time remaining 0:20" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Answer")).toBeEnabled();
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
-    expect(screen.getByTestId("active-feedback-panel")).toHaveTextContent("Timeout");
-    expect((await storage.get("drill_sessions", created.session.id))?.responses[0].timeTakenSeconds).toBe(20);
+    expect(screen.queryByTestId("active-feedback-panel")).not.toBeInTheDocument();
+    expect(await storage.get("drill_sessions", created.session.id)).toMatchObject({
+      startedAt: new Date(start.getTime() + 25_000).toISOString(),
+      responses: []
+    });
+  });
+
+  it("blocks practice after a failed startup read and saves after retrying", async () => {
+    const storage = new MemoryAppStorage();
+    const created = createDrillSession({ seed: "startup-retry", settings: {
+      questionCount: 1, tags: ["addition"], feedbackMode: "end_of_session"
+    } });
+    vi.spyOn(storage, "getPage").mockRejectedValueOnce(new Error("Read unavailable"));
+    const storageFactory = () => storage;
+    render(<ActiveDrillSession initialSession={created.session} questions={created.questions} storageFactory={storageFactory} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not read saved session history");
+    expect(screen.getByLabelText("Answer")).toBeDisabled();
+    expect(await storage.getAll("drill_sessions")).toHaveLength(0);
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry", exact: true }));
+    const answer = screen.getByLabelText("Answer");
+    await waitFor(() => expect(answer).toBeEnabled());
+    fireEvent.change(answer, { target: { value: String(created.questions[0].answer.value) } });
+    fireEvent.click(screen.getByRole("button", { name: "Submit", exact: true }));
+    expect(await screen.findByText("Session saved on this device.")).toBeInTheDocument();
+    expect((await storage.get("drill_sessions", created.session.id))?.score?.correctCount).toBe(1);
   });
 
   it("recovers a final answered draft into its saved summary", async () => {

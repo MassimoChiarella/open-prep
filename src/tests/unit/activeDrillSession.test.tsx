@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cloneElement, type ComponentProps, type ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ActiveDrillSession } from "@/features/drills/ActiveDrillSession";
@@ -577,8 +578,9 @@ class PendingCompletedSaveStorage extends MemoryAppStorage {
   }
 }
 
-async function renderRecoveredSession(ui: Parameters<typeof render>[0]) {
+async function renderRecoveredSession(ui: ReactElement<ComponentProps<typeof ActiveDrillSession>>) {
+  const storage = new MemoryAppStorage();
   let view!: ReturnType<typeof render>;
-  await act(async () => { view = render(ui); });
+  await act(async () => { view = render(cloneElement(ui, { storageFactory: ui.props.storageFactory ?? (() => storage) })); });
   return view;
 }

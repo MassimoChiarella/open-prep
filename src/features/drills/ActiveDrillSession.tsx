@@ -136,6 +136,8 @@ export function ActiveDrillSession({
   const [saveStatus, setSaveStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [saveAttempt, setSaveAttempt] = useState(0);
   const [draftLoaded, setDraftLoaded] = useState(false);
+  const [draftLoadError, setDraftLoadError] = useState<"read" | "conflict">();
+  const [draftLoadAttempt, setDraftLoadAttempt] = useState(0);
   const [draftSaveFailed, setDraftSaveFailed] = useState(false);
   const [writeConflict, setWriteConflict] = useState(false);
   const [recoveringConflict, setRecoveringConflict] = useState(false);
@@ -376,52 +378,50 @@ export function ActiveDrillSession({
   useEffect(() => {
     let cancelled = false;
 
-    try {
-      const storage = storageFactory();
-
-      void storage.getGeneration().then(async (generation) => {
+    async function initializeDraft() {
+      let storage: AppStorage | undefined;
+      try {
+        storage = storageFactory();
+        const generation = await storage.getGeneration();
         const draft = await loadInProgressDrillSession(storage, draftKey);
-        if (!cancelled) writeToken.current = draft?.token ?? { generation, revision: 0, exists: false };
-        return draft;
-      })
-        .then((draft) => {
-          if (!cancelled && draft !== undefined && sessionRef.current.responses.length === 0) {
-            setSession(isDrillSessionComplete(draft.session)
-              ? completeDrillSession({
-                  session: draft.session,
-                  questions: draft.questions,
-                  endedAt: draft.session.responses.at(-1)?.submittedAt
-                })
-              : draft.session);
-            setQuestionQueue(draft.questions);
-            setQuestionStartedAt(Number.isFinite(draft.questionStartedAtMs) ? draft.questionStartedAtMs! : Date.now());
-            setNowMs(Date.now());
-          }
-        })
-        .catch(() => {
-          if (!cancelled) setDraftSaveFailed(true);
-        })
-        .finally(() => {
-          storage.close();
-          if (!cancelled) {
-            setNowMs(Date.now());
-            setDraftLoaded(true);
-          }
-        });
-    } catch {
-      void Promise.resolve().then(() => {
-        if (!cancelled) {
-          setNowMs(Date.now());
-          setDraftLoaded(true);
-          setDraftSaveFailed(true);
+        const token = draft?.token ?? (await storage.getDrillSession(sessionRef.current.id)).token;
+        if (cancelled) return;
+        if (token.generation !== generation || (draft === undefined && token.exists)) {
+          setDraftLoadError("conflict");
+          return;
         }
-      });
+        const readyAt = Date.now();
+        if (draft !== undefined) {
+          setSession(isDrillSessionComplete(draft.session)
+            ? completeDrillSession({
+                session: draft.session,
+                questions: draft.questions,
+                endedAt: draft.session.responses.at(-1)?.submittedAt
+              })
+            : draft.session);
+          setQuestionQueue(draft.questions);
+          setQuestionStartedAt(Number.isFinite(draft.questionStartedAtMs) ? draft.questionStartedAtMs! : readyAt);
+        } else {
+          setSession((current) => current.responses.length === 0
+            ? { ...current, startedAt: new Date(readyAt).toISOString() }
+            : current);
+          setQuestionStartedAt(readyAt);
+        }
+        writeToken.current = token;
+        setNowMs(readyAt);
+        setDraftLoaded(true);
+      } catch {
+        if (!cancelled) setDraftLoadError("read");
+      } finally {
+        storage?.close();
+      }
     }
 
+    void Promise.resolve().then(initializeDraft);
     return () => {
       cancelled = true;
     };
-  }, [draftKey, storageFactory]);
+  }, [draftKey, draftLoadAttempt, storageFactory]);
 
   useEffect(() => {
     if (!draftLoaded || session.score !== undefined || writeConflict || writeToken.current === undefined) {
@@ -800,7 +800,7 @@ export function ActiveDrillSession({
     return (
     <main
       className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-4 py-8 sm:px-6 lg:px-8"
-      data-drill-save-state={draftSaveFailed ? "error" : "saved"}
+      data-drill-save-state={draftSaveFailed || draftLoadError !== undefined ? "error" : "saved"}
     >
         <SessionHeader
           eyebrow={t(sessionEyebrow)}
@@ -853,7 +853,7 @@ export function ActiveDrillSession({
   return (
     <main
       className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-4 py-6 sm:px-6 sm:py-8 lg:px-8"
-      data-drill-save-state={draftSaveFailed ? "error" : "saved"}
+      data-drill-save-state={draftSaveFailed || draftLoadError !== undefined ? "error" : "saved"}
     >
       <SessionHeader
         eyebrow={t(sessionEyebrow)}
@@ -863,6 +863,27 @@ export function ActiveDrillSession({
       />
 
       {conflictNotice}
+      {draftLoadError !== undefined ? (
+        <section className="grid justify-items-start gap-3 border border-coral bg-paper p-4" role="alert">
+          <p>{t(draftLoadError === "conflict"
+            ? "Local data changed. Reload before saving new work."
+            : "Could not read saved session history on this device.")}</p>
+          <button
+            className="inline-flex min-h-11 items-center rounded-md border border-ink px-3 font-semibold"
+            onClick={() => {
+              if (draftLoadError === "conflict") {
+                window.location.reload();
+              } else {
+                setDraftLoadError(undefined);
+                setDraftLoadAttempt((attempt) => attempt + 1);
+              }
+            }}
+            type="button"
+          >
+            {t(draftLoadError === "conflict" ? "Reload page" : "Retry")}
+          </button>
+        </section>
+      ) : null}
       <div
         className="grid max-w-full min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_18rem] xl:grid-cols-[minmax(0,1fr)_20rem]"
         data-testid="active-session-layout"
