@@ -8,7 +8,9 @@ import { publishLocalDataInvalidation } from "@/features/settings/localDataInval
 import { MemoryAppStorage } from "@/tests/unit/memoryAppStorage";
 
 const { loadProgress, createStorage } = vi.hoisted(() => ({ loadProgress: vi.fn(), createStorage: vi.fn() }));
-vi.mock("@/features/progress/browserProgress", () => ({ loadBrowserProgressSummary: loadProgress }));
+vi.mock("@/features/progress/browserProgress", async (original) => ({
+  ...await original<typeof import("@/features/progress/browserProgress")>(), loadBrowserProgressSummary: loadProgress
+}));
 vi.mock("@/lib/storage/indexedDbAppStorage", () => ({ createIndexedDbAppStorage: createStorage }));
 
 describe("progress loading lifecycle", () => {

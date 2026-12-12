@@ -1,14 +1,15 @@
-import { loadNotebookPage, loadProgressSnapshot } from "@/features/progress/progressSnapshot";
+import { loadNotebookPage, loadProgressSnapshot, type NotebookCache } from "@/features/progress/progressSnapshot";
 import type { ProgressWorkerRequest } from "@/features/progress/browserProgress";
 import { createIndexedDbAppStorage } from "@/lib/storage/indexedDbAppStorage";
 import { AppStorageConflictError, type AppStorage } from "@/lib/storage/appStorageTypes";
 
+const cache: NotebookCache = {};
 self.onmessage = async (event: MessageEvent<ProgressWorkerRequest>) => {
   let storage: AppStorage | undefined;
   try {
     storage = createIndexedDbAppStorage();
     if ("operation" in event.data && event.data.operation === "notebook") {
-      const result = await loadNotebookPage(storage, event.data.filters, event.data.offset);
+      const result = await loadNotebookPage(storage, event.data.filters, event.data.offset, cache);
       self.postMessage({ status: "loaded", ...result });
       return;
     }
@@ -23,7 +24,7 @@ self.onmessage = async (event: MessageEvent<ProgressWorkerRequest>) => {
         storage, event.data.sessionId, undefined,
         (snapshot, generation) => self.postMessage({ status: "snapshot", generation, snapshot })
       )
-      : await loadProgressSnapshot(storage, event.data);
+      : await loadProgressSnapshot(storage, event.data, cache);
     self.postMessage({ status: "loaded", ...result });
   } catch (error) {
     self.postMessage({ status: "error", ...(error instanceof AppStorageConflictError ? { conflictReason: error.reason } : {}) });

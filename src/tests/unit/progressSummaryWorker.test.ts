@@ -12,13 +12,18 @@ describe("progress worker entry", () => {
   afterEach(() => { vi.restoreAllMocks(); });
   afterAll(() => { self.onmessage = null; });
 
-  it("returns only the summary and lifecycle generation, and closes storage", async () => {
+  it("returns the summary and version and timing metadata without sending cached notebook records", async () => {
     const storage = new MemoryAppStorage();
     createStorage.mockReturnValue(storage);
     const close = vi.spyOn(storage, "close");
     const post = vi.spyOn(self, "postMessage").mockImplementation(() => {});
-    await self.onmessage?.(new MessageEvent("message", { data: { timeZone: "UTC" } }));
-    expect(post).toHaveBeenCalledWith({ status: "loaded", generation: 0, summary: expect.objectContaining({ isEmpty: true }) });
+    const now = "2026-12-12T00:00:00.000Z";
+    await self.onmessage?.(new MessageEvent("message", { data: { timeZone: "UTC", notebook: "preview", now } }));
+    expect(post).toHaveBeenCalledWith({
+      status: "loaded", generation: 0,
+      freshness: { time: Date.parse(now), nextDue: Infinity, day: "2026-12-12", zone: "UTC", revision: 0 },
+      summary: expect.objectContaining({ isEmpty: true, mistakeNotebook: [] })
+    });
     expect(close).toHaveBeenCalledTimes(1);
   });
 

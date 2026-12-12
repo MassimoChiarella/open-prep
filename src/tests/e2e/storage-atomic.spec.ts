@@ -76,19 +76,22 @@ test("@browser-smoke native shared revision upgrades v13 data and guards replace
       const revision = await storage.getRevision();
       await storage.replaceSnapshot({ benchmark_results: [] }, { expectedRevision: revision });
       const renewed = await storage.getRevision();
+      const current = await editor.getCurrentVersion();
+      const writerGeneration = await editor.getGeneration();
       const remaining = await storage.count("benchmark_results");
       const olderWriter = await new Promise<string>((resolve) => {
         const open = indexedDB.open(api.appDatabaseName, 13);
         open.onerror = () => resolve(open.error?.name ?? "UnknownError");
         open.onsuccess = () => { open.result.close(); resolve("unexpected success"); };
       });
-      return { initial, saved, reason, retained, revision, renewed, remaining, olderWriter };
+      return { initial, saved, reason, retained, revision, renewed, remaining, olderWriter, current, writerGeneration };
     } finally { storage.close(); editor.close(); }
   });
   expect(outcome).toEqual({
     initial: { generation: 3, revision: 0, personalRevision: 4 },
     saved: record, reason: "revision", retained: { ...record, benchmarkId: "updated" },
-    revision: 1, renewed: 2, remaining: 0, olderWriter: "VersionError"
+    revision: 1, renewed: 2, remaining: 0, olderWriter: "VersionError",
+    current: { generation: 4, revision: 2 }, writerGeneration: 3
   });
 });
 

@@ -2,7 +2,8 @@ import type { ProgressSummary } from "@/features/progress/progressAggregation";
 import { loadLiveBestLabels, loadStoredSessionSummaryDetail, type StoredSessionSummaryDetail, type StoredSessionSummarySnapshotListener } from "@/features/drills/storedSessionSummary";
 import type { SessionSummarySnapshot } from "@/features/drills/sessionSummary";
 import type { NotebookFilters } from "@/features/progress/notebookPage";
-import { assertProgressGeneration, loadNotebookPage, loadProgressSnapshot, type ProgressLoadOptions } from "@/features/progress/progressSnapshot";
+import { assertProgressGeneration, loadNotebookPage, loadProgressSnapshot, type NotebookCache, type ProgressFreshness, type ProgressLoadOptions } from "@/features/progress/progressSnapshot";
+import { localDateKey } from "@/features/progress/localCalendar";
 import { subscribeToLocalDataInvalidation } from "@/features/settings/localDataInvalidation";
 import { createIndexedDbAppStorage } from "@/lib/storage/indexedDbAppStorage";
 import { AppStorageConflictError, type AppStorage } from "@/lib/storage/appStorageTypes";
@@ -23,17 +24,47 @@ type ProgressWorkerResult<TResult> =
   | { status: "snapshot"; generation: number; snapshot: SessionSummarySnapshot }
   | { status: "error"; conflictReason?: AppStorageConflictError["reason"] };
 
+/** Owned by one mounted dashboard. Never retain a history cache across navigation. */
+export interface ProgressReader extends NotebookCache {
+  idleWorker?: Worker;
+  freshness?: ProgressFreshness;
+}
+
+export function clearProgressReader(reader: ProgressReader) {
+  reader.idleWorker?.terminate();
+  reader.idleWorker = undefined;
+  reader.notebook = undefined;
+  reader.freshness = undefined;
+}
+
+export async function isProgressCurrent(stamp: ProgressFreshness, now = new Date()) {
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  if (stamp.zone !== zone || now.getTime() < stamp.time || now.getTime() >= stamp.nextDue ||
+    localDateKey(now.toISOString(), zone) !== stamp.day) return false;
+  const storage = createIndexedDbAppStorage();
+  try {
+    return await storage.getRevision() === stamp.revision;
+  } finally {
+    storage.close();
+  }
+}
+
 /** Keep history, question snapshots and response deduplication off the interface thread. */
 export async function loadBrowserProgressSummary(
   options: ProgressLoadOptions = {},
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  reader?: ProgressReader
 ): Promise<ProgressSummary> {
-  return (await loadBrowserProgressResult(options, (storage) => loadProgressSnapshot(storage, options), signal)).summary;
+  if (reader) reader.freshness = undefined;
+  const result = await loadBrowserProgressResult(options, (storage) => loadProgressSnapshot(storage, options, reader),
+    signal, createIndexedDbAppStorage, undefined, options.notebook === "preview" ? reader : undefined);
+  if (reader && !signal?.aborted) reader.freshness = result.freshness;
+  return result.summary;
 }
 
-export async function loadBrowserNotebookPage(filters: NotebookFilters, offset: number, signal: AbortSignal) {
+export async function loadBrowserNotebookPage(filters: NotebookFilters, offset: number, signal: AbortSignal, reader?: ProgressReader) {
   return (await loadBrowserProgressResult({ operation: "notebook", filters, offset },
-    (storage) => loadNotebookPage(storage, filters, offset), signal)).page;
+    (storage) => loadNotebookPage(storage, filters, offset, reader), signal, createIndexedDbAppStorage, undefined, reader)).page;
 }
 
 export async function loadBrowserLiveBestLabels(
@@ -59,7 +90,8 @@ async function loadBrowserProgressResult<TResult extends object>(
   loadFallback: (storage: AppStorage, publishSnapshot: StoredSessionSummarySnapshotListener) => Promise<{ generation: number } & TResult>,
   signal?: AbortSignal,
   storageFactory: () => AppStorage = createIndexedDbAppStorage,
-  onSnapshot?: StoredSessionSummarySnapshotListener
+  onSnapshot?: StoredSessionSummarySnapshotListener,
+  reader?: ProgressReader
 ): Promise<TResult> {
   if (signal?.aborted) throw new DOMException("Progress loading canceled.", "AbortError");
   const storage = storageFactory();
@@ -67,7 +99,9 @@ async function loadBrowserProgressResult<TResult extends object>(
   try {
     if (storageFactory === createIndexedDbAppStorage && typeof Worker !== "undefined") {
       try {
-        worker = new Worker(new URL("./progressSummary.worker.ts", import.meta.url), { type: "module", name: "progress-summary" });
+        // Only a settled request can lend its worker to another page.
+        worker = reader?.idleWorker ?? new Worker(new URL("./progressSummary.worker.ts", import.meta.url), { type: "module", name: "progress-summary" });
+        if (reader) reader.idleWorker = undefined;
       } catch {
         // Retain local progress where browser policy disables background workers.
       }
@@ -117,6 +151,12 @@ async function loadBrowserProgressResult<TResult extends object>(
             await onSnapshot?.(result.snapshot, result.generation);
             return;
           }
+          if (worker && reader) {
+            worker.onmessage = worker.onerror = worker.onmessageerror = null;
+            reader.idleWorker?.terminate();
+            reader.idleWorker = worker;
+            worker = undefined;
+          }
           settled = true;
           cleanup();
           resolve(result);
@@ -124,25 +164,41 @@ async function loadBrowserProgressResult<TResult extends object>(
           await failChecked(error);
         }
       };
-      if (worker === undefined) {
+      const fallback = () => {
         void loadFallback(storage, async (snapshot, generation) => {
           if (settled) throw new DOMException("Progress loading canceled.", "AbortError");
           await finish({ status: "snapshot", snapshot, generation });
           if (settled) throw new DOMException("Progress loading canceled.", "AbortError");
         })
           .then((result) => finish({ status: "loaded", ...result }), failChecked);
+      };
+      if (worker === undefined) {
+        fallback();
       } else {
         // Generation checks are asynchronous; preserve the worker's snapshot-before-detail order.
         let messages = Promise.resolve();
+        let received = false;
         worker.onmessage = (event: MessageEvent<ProgressWorkerResult<TResult>>) => {
+          if (!worker || settled) return;
+          received = true;
           messages = messages.then(() => finish(event.data));
         };
-        worker.onerror = () => { void failChecked(new Error("Local progress is unavailable.")); };
-        worker.onmessageerror = () => { void failChecked(new Error("Local progress is unavailable.")); };
+        const transportFailure = () => {
+          if (settled || !worker) return;
+          if (received) {
+            void messages.then(() => failChecked(new Error("Local progress is unavailable.")));
+            return;
+          }
+          worker.terminate();
+          worker = undefined;
+          fallback();
+        };
+        worker.onerror = (event) => { event?.preventDefault(); transportFailure(); };
+        worker.onmessageerror = transportFailure;
         try {
           worker.postMessage(request);
-        } catch (error) {
-          fail(error);
+        } catch {
+          transportFailure();
         }
       }
     });

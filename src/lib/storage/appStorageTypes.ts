@@ -383,6 +383,8 @@ export class AppStorageConflictError extends Error {
 
 export interface AppStorage {
   getGeneration(): Promise<number>;
+  /** Fresh read-only snapshot. Never renews a document's write authorization. */
+  getCurrentVersion(): Promise<{ generation: number; revision: number }>;
   /** Uncached, advances once per committed write, including resets. */
   getRevision(): Promise<number>;
   getLatestDrillDraft(draftKey: string): Promise<StoredDrillSession | undefined>;

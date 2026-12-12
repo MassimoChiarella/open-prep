@@ -19,7 +19,11 @@ it("loads Dashboard progress without saved-session code and handles a failed opt
   const closeProgress = vi.spyOn(progressStorage, "close");
   const post = vi.spyOn(self, "postMessage").mockImplementation(() => {});
   await self.onmessage?.(new MessageEvent("message", { data: { timeZone: "UTC" } }));
-  expect(post).toHaveBeenLastCalledWith({ status: "loaded", generation: 0, summary: expect.objectContaining({ isEmpty: true }) });
+  expect(post).toHaveBeenLastCalledWith({
+    status: "loaded", generation: 0,
+    freshness: expect.objectContaining({ revision: 0, time: expect.any(Number), nextDue: Infinity }),
+    summary: expect.objectContaining({ isEmpty: true })
+  });
   expect(loadSessionModule).not.toHaveBeenCalled();
   expect(closeProgress).toHaveBeenCalledOnce();
 

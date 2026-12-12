@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { loadBrowserLiveBestLabels, loadBrowserProgressSummary, loadBrowserStoredSessionSummary } from "@/features/progress/browserProgress";
+import { clearProgressReader, isProgressCurrent, loadBrowserLiveBestLabels, loadBrowserNotebookPage, loadBrowserProgressSummary, loadBrowserStoredSessionSummary, type ProgressReader } from "@/features/progress/browserProgress";
 import { createProgressSummary, type ProgressSummary } from "@/features/progress/progressAggregation";
 import { publishLocalDataInvalidation } from "@/features/settings/localDataInvalidation";
 import { MemoryAppStorage } from "@/tests/unit/memoryAppStorage";
@@ -92,12 +92,60 @@ describe("background progress loading", () => {
     await failure;
   });
 
-  it.each(["onerror", "onmessageerror"] as const)("releases failed workers on %s", async (handler) => {
+  it.each(["onerror", "onmessageerror"] as const)("reads locally just once after a startup %s", async (handler) => {
+    const read = vi.spyOn(storage, "getSnapshot");
     const pending = loadBrowserProgressSummary();
-    const failure = expect(pending).rejects.toThrow("Local progress is unavailable.");
     TestWorker.instances[0][handler]?.();
-    await failure;
+    TestWorker.instances[0][handler]?.();
+    TestWorker.instances[0].complete(createProgressSummary({ sessions: [] }), 99);
+    await expect(pending).resolves.toMatchObject({ isEmpty: true });
+    expect(read).toHaveBeenCalledOnce();
     expect(TestWorker.instances[0].terminate).toHaveBeenCalled();
+  });
+
+  it("does not retry a worker-reported data failure", async () => {
+    const read = vi.spyOn(storage, "getSnapshot");
+    const pending = loadBrowserProgressSummary();
+    TestWorker.instances[0].onmessage?.({ data: { status: "error" } } as MessageEvent);
+    await expect(pending).rejects.toThrow("Local progress is unavailable.");
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it("cancels a startup fallback before it can publish a stale result", async () => {
+    const abort = new AbortController();
+    const pending = loadBrowserProgressSummary({}, abort.signal);
+    TestWorker.instances[0].onerror?.();
+    abort.abort();
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+  });
+
+  it("reuses only a settled notebook worker and releases it on navigation", async () => {
+    const reader: ProgressReader = {};
+    const pending = loadBrowserProgressSummary({ notebook: "preview" }, undefined, reader);
+    const worker = TestWorker.instances[0];
+    worker.complete(createProgressSummary({ sessions: [] }));
+    await pending;
+    const next = loadBrowserNotebookPage({}, 6, new AbortController().signal, reader);
+    expect(TestWorker.instances).toHaveLength(1);
+    worker.onmessage?.({ data: { status: "loaded", generation: 0, page: { offset: 6 } } } as MessageEvent);
+    await expect(next).resolves.toMatchObject({ offset: 6 });
+    expect(worker.terminate).not.toHaveBeenCalled();
+    clearProgressReader(reader);
+    expect(worker.terminate).toHaveBeenCalledOnce();
+    expect(reader.idleWorker).toBeUndefined();
+  });
+
+  it("checks the revision, date and next due time before reusing a summary", async () => {
+    vi.stubGlobal("Worker", undefined);
+    const now = new Date(2026, 11, 12, 10);
+    const reader: ProgressReader = {};
+    await loadBrowserProgressSummary({ now: now.toISOString() }, undefined, reader);
+    const stamp = reader.freshness!;
+    expect(await isProgressCurrent(stamp, now)).toBe(true);
+    expect(await isProgressCurrent({ ...stamp, nextDue: now.getTime() }, now)).toBe(false);
+    expect(await isProgressCurrent(stamp, new Date(2026, 11, 13))).toBe(false);
+    await storage.clearAll();
+    expect(await isProgressCurrent(stamp, now)).toBe(false);
   });
 
   it("preserves availability in environments without workers", async () => {

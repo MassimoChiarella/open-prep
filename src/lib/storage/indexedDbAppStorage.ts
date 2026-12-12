@@ -74,7 +74,7 @@ class IndexedDbAppStorage implements AppStorage {
   getGeneration(): Promise<number> {
     let pending = documentGenerations.get(this.indexedDbFactory);
     if (pending === undefined) {
-      pending = this.readLifecycleCounter("generation");
+      pending = this.getCurrentVersion().then(({ generation }) => generation);
       documentGenerations.set(this.indexedDbFactory, pending);
       void pending.catch(() => {
         if (documentGenerations.get(this.indexedDbFactory) === pending) documentGenerations.delete(this.indexedDbFactory);
@@ -83,16 +83,18 @@ class IndexedDbAppStorage implements AppStorage {
     return pending;
   }
 
-  getRevision(): Promise<number> {
-    return this.readLifecycleCounter("revision");
+  async getRevision(): Promise<number> {
+    return (await this.getCurrentVersion()).revision;
   }
 
-  private async readLifecycleCounter(key: "generation" | "revision"): Promise<number> {
+  async getCurrentVersion(): Promise<{ generation: number; revision: number }> {
     const database = await this.openDatabase();
-    return new Promise<number>((resolve, reject) => {
+    return new Promise((resolve, reject) => {
       const transaction = database.transaction(appCoordinationStoreName, "readonly");
       const request = transaction.objectStore(appCoordinationStoreName).get(lifecycleMetadataKey);
-      transaction.oncomplete = () => resolve(request.result?.[key] ?? 0);
+      transaction.oncomplete = () => resolve({
+        generation: request.result?.generation ?? 0, revision: request.result?.revision ?? 0
+      });
       transaction.onerror = () => reject(transaction.error ?? new Error("Unable to read local data metadata."));
       transaction.onabort = () => reject(transaction.error ?? new Error("Local data metadata read aborted."));
     });

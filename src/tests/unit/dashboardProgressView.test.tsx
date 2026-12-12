@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { DashboardContent, ProgressContent, createTodaysPractice } from "@/features/progress/ProgressViews";
 import { matchesNotebookFilters } from "@/features/progress/notebookPage";
@@ -131,11 +131,20 @@ describe("progress views", () => {
     const dashboard = await loadProgressSnapshot(storage, { notebook: "omit" });
     expect(dashboard.summary.mistakeNotebook).toEqual([]);
     expect(dashboard.summary.notebookPage).toBeUndefined();
-    const progress = await loadProgressSnapshot(storage, { notebook: "preview" });
+    const cache = {};
+    const read = vi.spyOn(storage, "getAll");
+    const progress = await loadProgressSnapshot(storage, { notebook: "preview" }, cache);
     expect(progress.summary.notebookPage?.rows).toHaveLength(6);
     expect(progress.summary.notebookPage?.total).toBe(9);
-    expect((await loadNotebookPage(storage, { category: "business_math" }, 6)).page.rows).toHaveLength(2);
-    expect((await loadNotebookPage(storage, { tag: "addition" }, 0)).page.rows[0].prompt).toBe("Arithmetic miss");
+    read.mockClear();
+    expect((await loadNotebookPage(storage, { category: "business_math" }, 6, cache)).page.rows).toHaveLength(2);
+    expect((await loadNotebookPage(storage, { tag: "addition" }, 0, cache)).page.rows[0].prompt).toBe("Arithmetic miss");
+    expect(read).not.toHaveBeenCalled();
+    await storage.put("mistake_notebook", { ...mistakes[1], prompt: "Changed in another tab" });
+    expect((await loadNotebookPage(storage, { tag: "addition" }, 0, cache)).page.rows[0].prompt).toBe("Changed in another tab");
+    expect(read).toHaveBeenCalledOnce();
+    await storage.clearAll();
+    expect((await loadNotebookPage(storage, {}, 0, cache)).page.total).toBe(0);
   });
 
   it("builds the deterministic daily workout", () => {

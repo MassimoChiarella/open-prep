@@ -17,7 +17,7 @@ import type { PersonalBestRecord } from "@/features/progress/personalBests";
 import { formatPersonalBestLabel, formatPersonalBestScopeLabel } from "@/features/progress/personalBestFormatting";
 import type { ProgressSummary } from "@/features/progress/progressAggregation";
 import { createNotebookPage, notebookPageSize, type NotebookFilters, type NotebookPage } from "@/features/progress/notebookPage";
-import { loadBrowserNotebookPage, loadBrowserProgressSummary } from "@/features/progress/browserProgress";
+import { clearProgressReader, isProgressCurrent, loadBrowserNotebookPage, loadBrowserProgressSummary, type ProgressReader } from "@/features/progress/browserProgress";
 import { subscribeToLocalDataInvalidation } from "@/features/settings/localDataInvalidation";
 import type {
   WholeProductActivitySummary,
@@ -135,7 +135,7 @@ export function ProgressPageView() {
   return (
     <ProgressDataLoader
       includeNotebook
-      render={(summary) => <ProgressContent summary={summary} />}
+      render={(summary, reader) => <ProgressContent summary={summary} reader={reader} />}
       action={(summary) =>
         summary?.categoryPerformance.some(
           (category) => category.questionCount >= minimumRecommendationQuestionCount
@@ -162,11 +162,12 @@ function ProgressDataLoader({
   action?: HeaderAction | ((summary?: ProgressSummary) => HeaderAction | undefined);
   description: string;
   eyebrow: string;
-  render: (summary: ProgressSummary) => React.ReactNode;
+  render: (summary: ProgressSummary, reader: ProgressReader) => React.ReactNode;
   title: string;
 }) {
   const { t } = useI18n();
   const [state, setState] = useState<LoadState>({ status: "loading" });
+  const [reader] = useState<ProgressReader>(() => ({}));
   const resolvedAction =
     typeof action === "function" ? action(state.status === "loaded" ? state.summary : undefined) : action;
 
@@ -176,7 +177,7 @@ function ProgressDataLoader({
       active?.abort();
       const controller = new AbortController();
       active = controller;
-      void loadBrowserProgressSummary({ notebook: includeNotebook ? "preview" : "omit" }, controller.signal)
+      void loadBrowserProgressSummary({ notebook: includeNotebook ? "preview" : "omit" }, controller.signal, reader)
         .then((summary) => {
           if (!controller.signal.aborted) {
             setState({ status: "loaded", summary });
@@ -189,19 +190,29 @@ function ProgressDataLoader({
         });
     };
     const unsubscribe = subscribeToLocalDataInvalidation(() => {
+      clearProgressReader(reader);
       setState({ status: "loading" });
       load();
     });
     // A tab can finish a drill without triggering destructive-data invalidation.
-    window.addEventListener("focus", load);
+    const onFocus = () => {
+      const current = active;
+      const stamp = reader.freshness;
+      if (!stamp) return load();
+      void isProgressCurrent(stamp).catch(() => false).then((unchanged) => {
+        if (!unchanged && current === active && !current?.signal.aborted) load();
+      });
+    };
+    window.addEventListener("focus", onFocus);
     load();
 
     return () => {
-      window.removeEventListener("focus", load);
+      window.removeEventListener("focus", onFocus);
       unsubscribe();
       active?.abort();
+      clearProgressReader(reader);
     };
-  }, [includeNotebook]);
+  }, [includeNotebook, reader]);
 
   return (
     <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-10 px-4 py-8 sm:px-6 lg:px-8 lg:py-12">
@@ -217,7 +228,7 @@ function ProgressDataLoader({
       {state.status === "error" ? (
         <StatusPanel tone="error" text={t("Local progress is unavailable.")} />
       ) : null}
-      {state.status === "loaded" ? render(state.summary) : null}
+      {state.status === "loaded" ? render(state.summary, reader) : null}
     </main>
   );
 }
@@ -274,7 +285,7 @@ function ContentPacksDashboardLink() {
   );
 }
 
-export function ProgressContent({ summary }: { summary: ProgressSummary }) {
+export function ProgressContent({ summary, reader }: { summary: ProgressSummary; reader?: ProgressReader }) {
   const i18n = useI18n();
   const { t } = i18n;
   const recommendations = useMemo(() => createDeterministicRecommendations(summary, undefined, i18n), [summary, i18n]);
@@ -341,7 +352,7 @@ export function ProgressContent({ summary }: { summary: ProgressSummary }) {
 
         <AdditionalPracticePanel summary={summary.additionalPractice} />
 
-        <MistakeNotebookPanel mistakes={summary.mistakeNotebook} preview={summary.notebookPage} />
+        <MistakeNotebookPanel mistakes={summary.mistakeNotebook} preview={summary.notebookPage} reader={reader} />
 
         <WholeProductRecentActivityList activities={summary.wholeProductActivity.recentActivities} />
 
@@ -966,7 +977,7 @@ function PersonalBestsPanel({ bests, limit = 8 }: { bests: readonly PersonalBest
   );
 }
 
-function MistakeNotebookPanel({ mistakes, preview }: { mistakes: readonly MistakeNotebookRecord[]; preview?: NotebookPage }) {
+function MistakeNotebookPanel({ mistakes, preview, reader }: { mistakes: readonly MistakeNotebookRecord[]; preview?: NotebookPage; reader?: ProgressReader }) {
   const i18n = useI18n();
   const { formatDate, formatNumber, t } = i18n;
   const [query, setQuery] = useState<{ filters: NotebookFilters; offset: number }>({ filters: {}, offset: 0 });
@@ -985,7 +996,7 @@ function MistakeNotebookPanel({ mistakes, preview }: { mistakes: readonly Mistak
   useEffect(() => {
     if (!needsPage || preview === undefined) return;
     const controller = new AbortController();
-    void loadBrowserNotebookPage(query.filters, query.offset, controller.signal)
+    void loadBrowserNotebookPage(query.filters, query.offset, controller.signal, reader)
       .then((page) => {
         if (!controller.signal.aborted) setResponse({ preview, query, page });
       })
@@ -993,7 +1004,7 @@ function MistakeNotebookPanel({ mistakes, preview }: { mistakes: readonly Mistak
         if (!controller.signal.aborted) setResponse({ preview, query });
       });
     return () => controller.abort();
-  }, [needsPage, preview, query]);
+  }, [needsPage, preview, query, reader]);
 
   return (
     <section className={panelClass("default", "grid gap-4")} data-testid="mistake-notebook">

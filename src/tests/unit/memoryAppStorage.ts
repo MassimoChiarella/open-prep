@@ -37,6 +37,9 @@ export class MemoryAppStorage implements AppStorage {
   }
 
   async getGeneration(): Promise<number> { return this.coordination.generation; }
+  async getCurrentVersion() {
+    return { generation: this.coordination.generation, revision: this.coordination.revision };
+  }
   async getRevision(): Promise<number> { return this.coordination.revision; }
 
   async getDrillSession(id: string) {
