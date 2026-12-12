@@ -12,9 +12,11 @@ import {
   type AppStorageAtomicView,
   type AppStorageAtomicDecision,
   type AppStorageMutation,
+  type AppStorageMutationOptions,
   type AppStoragePage,
   type AppStoragePageOptions,
   type AppStorageReplacement,
+  type AppStorageReplacementOptions,
   type AppStorageSnapshot,
   type AppIndexedStoreName,
   type AppStoreIndexName,
@@ -72,19 +74,28 @@ class IndexedDbAppStorage implements AppStorage {
   getGeneration(): Promise<number> {
     let pending = documentGenerations.get(this.indexedDbFactory);
     if (pending === undefined) {
-      pending = this.openDatabase().then((database) => new Promise<number>((resolve, reject) => {
-        const transaction = database.transaction(appCoordinationStoreName, "readonly");
-        const request = transaction.objectStore(appCoordinationStoreName).get(lifecycleMetadataKey);
-        transaction.oncomplete = () => resolve(request.result?.generation ?? 0);
-        transaction.onerror = () => reject(transaction.error ?? new Error("Unable to read local data generation."));
-        transaction.onabort = () => reject(transaction.error ?? new Error("Generation read aborted."));
-      }));
+      pending = this.readLifecycleCounter("generation");
       documentGenerations.set(this.indexedDbFactory, pending);
       void pending.catch(() => {
         if (documentGenerations.get(this.indexedDbFactory) === pending) documentGenerations.delete(this.indexedDbFactory);
       });
     }
     return pending;
+  }
+
+  getRevision(): Promise<number> {
+    return this.readLifecycleCounter("revision");
+  }
+
+  private async readLifecycleCounter(key: "generation" | "revision"): Promise<number> {
+    const database = await this.openDatabase();
+    return new Promise<number>((resolve, reject) => {
+      const transaction = database.transaction(appCoordinationStoreName, "readonly");
+      const request = transaction.objectStore(appCoordinationStoreName).get(lifecycleMetadataKey);
+      transaction.oncomplete = () => resolve(request.result?.[key] ?? 0);
+      transaction.onerror = () => reject(transaction.error ?? new Error("Unable to read local data metadata."));
+      transaction.onabort = () => reject(transaction.error ?? new Error("Local data metadata read aborted."));
+    });
   }
 
   async getDrillSession(id: string) {
@@ -338,19 +349,15 @@ class IndexedDbAppStorage implements AppStorage {
     await this.mutate([{ storeName, type: "clear" }]);
   }
 
-  async mutate(operations: readonly AppStorageMutation[], options: Pick<AppStorageAtomicOptions, "expectedGeneration" | "advanceGeneration"> = {}): Promise<void> {
+  async mutate(operations: readonly AppStorageMutation[], options: AppStorageMutationOptions = {}): Promise<void> {
     await this.atomic({ ...options, stores: [...new Set(operations.map(({ storeName }) => storeName))] }, () => ({ operations, result: undefined }));
   }
 
-  async replaceSnapshot(snapshot: AppStorageReplacement, options: {
-    expectedGeneration?: number;
-    preserve?: (current: AppStorageReplacement) => AppStorageReplacement;
-    readStores?: readonly AppStoreName[];
-  } = {}): Promise<void> {
+  async replaceSnapshot(snapshot: AppStorageReplacement, options: AppStorageReplacementOptions = {}): Promise<void> {
     const storeNames = Object.keys(snapshot) as AppStoreName[];
     const readStores = options.readStores ?? [];
     await this.atomic({
-      stores: storeNames, advanceGeneration: true, expectedGeneration: options.expectedGeneration,
+      stores: storeNames, advanceGeneration: true, expectedGeneration: options.expectedGeneration, expectedRevision: options.expectedRevision,
       reads: Object.fromEntries(readStores.map((name) => [name, "all" as const]))
     }, (view) => {
       const current = Object.fromEntries(readStores.map((name) => [name, view.getAll(name)])) as AppStorageReplacement;
@@ -390,6 +397,8 @@ class IndexedDbAppStorage implements AppStorage {
         try {
           const generation: number = lifecycle.result?.generation ?? 0;
           if (generation !== expectedGeneration) throw new AppStorageConflictError("generation");
+          const revision: number = lifecycle.result?.revision ?? 0;
+          if (options.expectedRevision !== undefined && options.expectedRevision !== revision) throw new AppStorageConflictError("revision");
           const records: AppStorageReplacement = {};
           const revisions = new Map<string, number>();
           const practiceRevisions = new Map<string, number>();
@@ -399,7 +408,7 @@ class IndexedDbAppStorage implements AppStorage {
             if (remaining !== 0) return;
             try {
               const personalRevision: number = lifecycle.result?.personalRevision ?? 0;
-              const decision = decide(createAtomicView(records, reads, generation, revisions, practiceRevisions, personalRevision));
+              const decision = decide(createAtomicView(records, reads, { generation, revision, personalRevision }, revisions, practiceRevisions));
               if (typeof (decision as unknown as { then?: unknown }).then === "function") throw new Error("Atomic decisions must be synchronous.");
               for (const operation of decision.operations) if (operation.type === "put") {
                 assertPersistableRecord(operation.value, operation.storeName === "question_packs" ? { maxDepth: maxStoredPackDepth } : {});
@@ -466,9 +475,13 @@ class IndexedDbAppStorage implements AppStorage {
                   if (index < decision.operations.length && last !== undefined) last.onsuccess = enqueue;
                 } catch (error) { abort(error); }
               };
-              if (options.advanceGeneration) metadata.put({ id: lifecycleMetadataKey, generation: nextGeneration });
-              else if (decision.operations.some(affectsPersonalData)) {
-                metadata.put({ id: lifecycleMetadataKey, generation, personalRevision: personalRevision + 1 });
+              if (options.advanceGeneration || decision.operations.length > 0) {
+                metadata.put({
+                  id: lifecycleMetadataKey,
+                  generation: nextGeneration,
+                  revision: revision + 1,
+                  personalRevision: options.advanceGeneration ? 0 : personalRevision + (decision.operations.some(affectsPersonalData) ? 1 : 0)
+                });
               }
               enqueue();
             } catch (error) { abort(error); }

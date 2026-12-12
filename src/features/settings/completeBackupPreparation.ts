@@ -2,9 +2,10 @@ import type { CompleteBackupCreationOptions } from "@/features/settings/complete
 import { createBackupWorker } from "@/features/settings/backupWorkerRequest";
 import {
   prepareCompleteBackupFilesFromStorage,
+  readBackupPreferences,
   type PreparedCompleteBackup
 } from "@/features/settings/completeBackupStorage";
-import { localPreferenceKeys, type CompleteBackupOptionalScope } from "@/features/settings/localDataInventory";
+import type { CompleteBackupOptionalScope } from "@/features/settings/localDataInventory";
 import { IncompatibleStoredRecordError } from "@/features/settings/recordDiagnostics";
 import type { AppStorage } from "@/lib/storage/appStorageTypes";
 import { createIndexedDbAppStorage } from "@/lib/storage/indexedDbAppStorage";
@@ -32,7 +33,7 @@ export async function prepareCompleteBackup(
     signal.throwIfAborted();
     const options: CompleteBackupCreationOptions = {
       selectedOptionalScopes: [...scopes],
-      ...(scopes.includes("preferences") ? { preferences: readPreferences() } : {})
+      ...(scopes.includes("preferences") ? { preferences: readBackupPreferences() } : {})
     };
     // Injected storage adapters and environments without Workers retain the shared,
     // yielding path. A failed browser worker reports an error instead of freezing
@@ -86,12 +87,4 @@ function runPreparationWorker(
       catch { onError(); }
     }
   });
-}
-
-function readPreferences(): NonNullable<CompleteBackupCreationOptions["preferences"]> {
-  try {
-    return Object.fromEntries(localPreferenceKeys.map((key) => [key, localStorage.getItem(key)]));
-  } catch {
-    return {};
-  }
 }

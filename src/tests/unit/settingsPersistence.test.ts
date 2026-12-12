@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { subscribeToLocalDataInvalidation } from "@/features/settings/localDataInvalidation";
+import { readLocalDataRecordInventory } from "@/features/settings/localDataRecordInventory";
 
 import { createDrillSettings } from "@/features/drills/drillSettings";
 import {
@@ -39,10 +40,26 @@ describe("settings persistence", () => {
 
     await storage.put("user_settings", createUserSettingsRecord(createDrillSettings({ questionCount: 3 }), "now"));
     await storage.put("question_packs", questionPack);
-    await resetLocalData(storage);
+    await resetLocalData(storage, await readLocalDataRecordInventory(storage));
 
     expect(await storage.getAll("user_settings")).toEqual([]);
     expect(await storage.getAll("question_packs")).toEqual([questionPack]);
+  });
+
+  it("requires renewed consent for a same-count settings save, even during inventory reads", async () => {
+    const storage = new MemoryAppStorage();
+    await saveUserDrillSettings(storage, createDrillSettings({ questionCount: 3 }));
+    const changed = createDrillSettings({ questionCount: 5 });
+    vi.spyOn(storage, "count").mockImplementationOnce(async () => {
+      await saveUserDrillSettings(storage, changed);
+      return 0;
+    });
+    const reviewed = await readLocalDataRecordInventory(storage);
+    await expect(resetLocalData(storage, reviewed)).rejects.toMatchObject({ reason: "revision" });
+    expect(await storage.getGeneration()).toBe(0);
+    expect(await loadUserDrillSettings(storage)).toEqual(changed);
+    await resetLocalData(storage, await readLocalDataRecordInventory(storage));
+    expect(await loadUserDrillSettings(storage)).toBeUndefined();
   });
 
   it("keeps all progress intact if a reset fails, and invalidates only after success", async () => {
@@ -51,10 +68,11 @@ describe("settings persistence", () => {
     const storage = new MemoryAppStorage(4);
     const settings = createUserSettingsRecord(createDrillSettings(), "2026-09-07T12:00:00.000Z");
     await storage.put("user_settings", settings);
-    await expect(resetLocalData(storage)).rejects.toThrow("Injected atomic mutation failure");
+    await expect(resetLocalData(storage, await readLocalDataRecordInventory(storage))).rejects.toThrow("Injected atomic mutation failure");
     expect(await storage.get("user_settings", "default")).toEqual(settings);
     expect(listener).not.toHaveBeenCalled();
-    await resetLocalData(new MemoryAppStorage());
+    const empty = new MemoryAppStorage();
+    await resetLocalData(empty, await readLocalDataRecordInventory(empty));
     expect(listener).toHaveBeenCalledWith(expect.objectContaining({ kind: "progress_replaced" }));
     unsubscribe();
   });

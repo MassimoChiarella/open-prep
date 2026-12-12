@@ -113,7 +113,7 @@ export function LocalSettingsView({
   const [pendingCompleteRestore, setPendingCompleteRestore] = useState<PreparedCompleteRestore>();
   const [personalClearConfirmed, setPersonalClearConfirmed] = useState(false);
   const [personalClearPreview, setPersonalClearPreview] = useState<ReviewedPersonalData>();
-  const [personalClearChanged, setPersonalClearChanged] = useState(false);
+  const [changedReview, setChangedReview] = useState<"personal" | "reset" | "all">();
   const [personalClearStatus, setPersonalClearStatus] = useState<PersonalClearStatus>("loading");
   const [persistenceStatus, setPersistenceStatus] = useState<PersistenceUiStatus>("checking");
   const [preferenceRestoreFailures, setPreferenceRestoreFailures] = useState<string[]>([]);
@@ -263,6 +263,8 @@ export function LocalSettingsView({
 
   function toggleInventoryDisclosure(section: "local" | "reset", opened: boolean) {
     if (opened && !inventoryOpened) {
+      setChangedReview(undefined);
+      setResetConfirmed(false);
       setAllClearConfirmed(false);
       setPersonalClearConfirmed(false);
       setAllClearPreview(undefined);
@@ -274,7 +276,9 @@ export function LocalSettingsView({
     else setResetOpened(opened);
   }
 
-  function refreshInventory() {
+  function refreshInventory(changed?: "personal" | "reset" | "all") {
+    setChangedReview(changed);
+    setResetConfirmed(false);
     setAllClearConfirmed(false);
     setPersonalClearConfirmed(false);
     setAllClearStatus("loading");
@@ -290,23 +294,24 @@ export function LocalSettingsView({
     setInventoryRevision((current) => current + 1);
   }
 
-  function handleReset() {
+  async function handleReset() {
+    if (!resetConfirmed || allClearPreview === undefined) return;
     setStatus("resetting");
+    let storage: AppStorage | undefined;
 
     try {
-      const storage = storageFactory();
-
-      void resetLocalData(storage)
-        .then(() => {
-          setSavedSettings(undefined);
-          setResetConfirmed(false);
-          setStatus("reset");
-          refreshInventory();
-        })
-        .catch(() => setStatus("error"))
-        .finally(() => storage.close());
-    } catch {
-      setStatus("error");
+      storage = storageFactory();
+      await resetLocalData(storage, allClearPreview);
+      setSavedSettings(undefined);
+      setStatus("reset");
+      refreshInventory();
+    } catch (error) {
+      if (error instanceof AppStorageConflictError) {
+        setStatus("ready");
+        refreshInventory("reset");
+      } else setStatus("error");
+    } finally {
+      storage?.close();
     }
   }
 
@@ -404,6 +409,8 @@ export function LocalSettingsView({
     restoreAbort.current?.abort();
     const request = ++restoreRequest.current;
     const files = Array.from(event.currentTarget.files ?? []);
+    // A stale preview requires selecting the same file again.
+    event.currentTarget.value = "";
 
     setCompleteRestoreConfirmed(false);
     setCompleteRestoreErrors([]);
@@ -475,8 +482,14 @@ export function LocalSettingsView({
           }
         }
       }
-    } catch {
-      setCompleteRestoreStatus("error");
+    } catch (error) {
+      if (error instanceof AppStorageConflictError) {
+        pendingCompleteRestore.dispose();
+        setPendingCompleteRestore(undefined);
+        setCompleteRestoreConfirmed(false);
+        setCompleteRestoreErrors(["Saved data changed. Select the backup again to review the new counts."]);
+        setCompleteRestoreStatus("invalid");
+      } else setCompleteRestoreStatus("error");
     }
   }
 
@@ -490,6 +503,8 @@ export function LocalSettingsView({
       storage = storageFactory();
       const cleared = await clearPersonalData(storage, personalClearPreview);
       const delivery = publishLocalDataInvalidation("personal_data_cleared");
+      setResetConfirmed(false);
+      setAllClearConfirmed(false);
       setPersonalClearConfirmed(false);
       setPersonalClearPreview(undefined);
       setPersonalClearStatus(delivery === "unavailable" ? "partial" : "cleared");
@@ -503,8 +518,7 @@ export function LocalSettingsView({
       });
     } catch (error) {
       if (error instanceof AppStorageConflictError) {
-        setPersonalClearChanged(true);
-        refreshInventory();
+        refreshInventory("personal");
       } else setPersonalClearStatus("error");
     } finally {
       storage?.close();
@@ -512,7 +526,7 @@ export function LocalSettingsView({
   }
 
   async function handleAllDataClear() {
-    if (!allClearConfirmed) return;
+    if (!allClearConfirmed || allClearPreview === undefined) return;
 
     setAllClearFailedPreferences([]);
     setAllClearStatus("clearing");
@@ -520,16 +534,11 @@ export function LocalSettingsView({
 
     try {
       storage = storageFactory();
-      const result = await clearAllSavedAppData(storage);
+      const result = await clearAllSavedAppData(storage, { reviewed: allClearPreview });
+      setResetConfirmed(false);
       setAllClearConfirmed(false);
       setAllClearFailedPreferences(result.preferences.failedKeys);
-      setAllClearPreview({
-        indexedDbRecords: 0,
-        installedPacks: 0,
-        personalItems: 0,
-        preferenceCount: result.preferences.failedKeys.length,
-        preferencesAvailable: true
-      });
+      setAllClearPreview(undefined);
       setPersonalClearConfirmed(false);
       setPersonalClearPreview(undefined);
       setPersonalClearStatus("ready");
@@ -543,8 +552,9 @@ export function LocalSettingsView({
             ? "partial_preferences"
             : "partial_invalidation"
       );
-    } catch {
-      setAllClearStatus("error");
+    } catch (error) {
+      if (error instanceof AppStorageConflictError) refreshInventory("all");
+      else setAllClearStatus("error");
     } finally {
       storage?.close();
     }
@@ -626,6 +636,11 @@ export function LocalSettingsView({
     allClearPreview.preferenceCount > 0 ||
     !allClearPreview.preferencesAvailable
   );
+  const clearing = status === "resetting" || personalClearStatus === "clearing" || allClearStatus === "clearing";
+  const reviewNotice = changedReview && allClearStatus === "ready" ? (
+    <LocalSaveNotice label={t(changedReview === "reset" ? "Practice Reset" : "Clear All Saved App Data")} tone="error"
+      detail={t("Saved data changed. Review the updated counts and confirm again.")} />
+  ) : null;
 
   return (
     <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-8 px-4 py-8 sm:px-6 lg:px-8">
@@ -861,7 +876,7 @@ export function LocalSettingsView({
                   label={t("Compatible app and schema")}
                   tone="neutral"
                 />
-                <BackupSummary summary={restoreBackupSummary} />
+                <BackupSummary summary={restoreBackupSummary} current={restoreBackupSummary.current} />
                 <label className={confirmationLabelClass}>
                   <input
                     checked={completeRestoreConfirmed}
@@ -1031,9 +1046,9 @@ export function LocalSettingsView({
               <input
                 checked={personalClearConfirmed}
                 className="h-4 w-4 shrink-0 accent-coral"
-                disabled={personalClearStatus === "loading" || personalClearStatus === "clearing" || (personalClearPreview?.totalItems ?? 0) === 0}
+                disabled={personalClearStatus === "loading" || clearing || (personalClearPreview?.totalItems ?? 0) === 0}
                 onChange={(event) => {
-                  setPersonalClearChanged(false);
+                  setChangedReview(undefined);
                   setPersonalClearConfirmed(event.currentTarget.checked);
                 }}
                 type="checkbox"
@@ -1042,13 +1057,13 @@ export function LocalSettingsView({
             </label>
             <button
               className={confirmationButtonClass}
-              disabled={!personalClearConfirmed || personalClearPreview === undefined || personalClearStatus === "loading" || personalClearStatus === "clearing"}
+              disabled={!personalClearConfirmed || personalClearPreview === undefined || personalClearStatus === "loading" || clearing}
               onClick={() => void handlePersonalDataClear()}
               type="button"
             >
               {t(personalClearStatus === "clearing" ? "Clearing personal data..." : "Clear Personal Data")}
             </button>
-            {personalClearChanged && personalClearStatus === "ready" ? (
+            {changedReview === "personal" && personalClearStatus === "ready" ? (
               <LocalSaveNotice label={t("Personal Data")} tone="error" detail={t("Saved personal data changed. Review the updated counts and confirm again.")} />
             ) : null}
             <PersonalClearStatusMessage preview={personalClearPreview} status={personalClearStatus} />
@@ -1069,11 +1084,22 @@ export function LocalSettingsView({
               </p>
             </div>
 
+            {allClearPreview === undefined ? null : (
+              <dl className="grid gap-3 sm:grid-cols-2">
+                <SettingsStat label={t("Progress records")} value={t("{count} records", { count: formatNumber(allClearPreview.indexedDbRecords - allClearPreview.installedPacks) })} />
+                <SettingsStat label={t("Personal items")} value={t("{count} items", { count: formatNumber(allClearPreview.personalItems) })} />
+              </dl>
+            )}
+            {changedReview === "reset" ? reviewNotice : null}
             <label className="flex min-h-11 items-center gap-3 rounded-md border border-ink/10 px-3 py-2 text-sm font-medium text-ink has-[:checked]:border-coral has-[:checked]:bg-coral/10">
               <input
                 checked={resetConfirmed}
                 className="h-4 w-4 accent-coral"
-                onChange={(event) => setResetConfirmed(event.currentTarget.checked)}
+                disabled={allClearPreview === undefined || clearing}
+                onChange={(event) => {
+                  setChangedReview(undefined);
+                  setResetConfirmed(event.currentTarget.checked);
+                }}
                 type="checkbox"
               />
               {t("I understand this clears local practice data on this device.")}
@@ -1081,8 +1107,8 @@ export function LocalSettingsView({
 
             <button
               className={confirmationButtonClass}
-              disabled={!resetConfirmed || status === "resetting"}
-              onClick={handleReset}
+              disabled={!resetConfirmed || allClearPreview === undefined || clearing}
+              onClick={() => void handleReset()}
               type="button"
             >
               {t("Reset Local Data")}
@@ -1112,19 +1138,23 @@ export function LocalSettingsView({
             <a className="w-fit text-sm font-semibold text-teal underline underline-offset-2" href="#complete-backup-heading">
               {t("Review Complete Backup before clearing")}
             </a>
+            {changedReview === "all" ? reviewNotice : null}
             <label className={confirmationLabelClass}>
               <input
                 checked={allClearConfirmed}
                 className="h-4 w-4 shrink-0 accent-coral"
-                disabled={!allClearHasData || allClearStatus === "loading" || allClearStatus === "clearing"}
-                onChange={(event) => setAllClearConfirmed(event.currentTarget.checked)}
+                disabled={!allClearHasData || allClearStatus === "loading" || clearing}
+                onChange={(event) => {
+                  setChangedReview(undefined);
+                  setAllClearConfirmed(event.currentTarget.checked);
+                }}
                 type="checkbox"
               />
               {t("I understand this clears all saved app data from this browser.")}
             </label>
             <button
               className={confirmationButtonClass}
-              disabled={!allClearConfirmed || allClearPreview === undefined || allClearStatus === "loading" || allClearStatus === "clearing"}
+              disabled={!allClearConfirmed || allClearPreview === undefined || allClearStatus === "loading" || clearing}
               onClick={() => void handleAllDataClear()}
               type="button"
             >
@@ -1162,14 +1192,25 @@ function BackupScopeCheckbox({
   );
 }
 
-function BackupSummary({ summary }: { summary: CompleteBackupSummary }) {
+function BackupSummary({ summary, current }: {
+  summary: CompleteBackupSummary;
+  current?: PreparedCompleteRestore["summary"]["current"];
+}) {
   const { formatNumber, t } = useI18n();
+  const scope = (included: boolean, incoming: number, existing?: number) => {
+    if (existing === undefined) return included ? t("{count} items", { count: formatNumber(incoming) }) : t("Not included");
+    if (!included) return t("Kept on this device ({count})", { count: formatNumber(existing) });
+    if (incoming === 0 && existing > 0) return t("Will delete all current entries ({count})", { count: formatNumber(existing) });
+    return t("On device {current} · In backup {incoming}", { current: formatNumber(existing), incoming: formatNumber(incoming) });
+  };
 
   return (
     <dl className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-      <SettingsStat label={t("Progress records")} value={t("{count} records", { count: formatNumber(summary.progressRecordCount) })} />
-      <SettingsStat label={t("Private records and notes")} value={t("{count} items", { count: formatNumber(summary.privateEntryCount) })} />
-      <SettingsStat label={t("Installed packs")} value={t("{count} items", { count: formatNumber(summary.packCount) })} />
+      <SettingsStat label={t("Progress records")} value={current === undefined
+        ? t("{count} records", { count: formatNumber(summary.progressRecordCount) })
+        : t("On device {current} · In backup {incoming}", { current: formatNumber(current.progress), incoming: formatNumber(summary.progressRecordCount) })} />
+      <SettingsStat label={t("Private records and notes")} value={scope(summary.privateTextIncluded, summary.privateEntryCount, current?.privateEntries)} />
+      <SettingsStat label={t("Installed packs")} value={scope(summary.packsIncluded, summary.packCount, current?.packs)} />
       <SettingsStat label={t("Preferences included")} value={t(summary.preferencesIncluded ? "Included" : "Not included")} />
       <SettingsStat label={t("File size")} value={t("{count} bytes", { count: formatNumber(summary.fileBytes) })} />
       <SettingsStat label={t("Schema version")} value={formatNumber(summary.schemaVersion)} />

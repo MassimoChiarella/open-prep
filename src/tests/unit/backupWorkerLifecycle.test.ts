@@ -20,6 +20,25 @@ const timestamp = "2026-10-04T12:00:00Z";
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); localStorage.clear(); });
 
 describe("validated restore preparation", () => {
+  it.each([true, false])("distinguishes empty included sections from omitted sections (included %s)", async (included) => {
+    const source = new MemoryAppStorage();
+    const target = new MemoryAppStorage();
+    await target.put("practice_records", {
+      kind: "prep_profile", id: "prep-profile", targetFirms: ["Example"], experienceLevel: "intermediate", weeklySessions: 3, updatedAt: timestamp
+    });
+    const backup = await createCompleteBackupFromStorage(source, { selectedOptionalScopes: included ? ["private_text", "packs"] : [] });
+    const prepared = await prepareCompleteRestore([new File([JSON.stringify(backup)], "backup.json")], () => target, new AbortController().signal);
+    if (prepared.status !== "valid") throw new Error("Expected a valid backup");
+    expect(prepared.prepared.summary).toMatchObject({
+      packsIncluded: included, privateTextIncluded: included, privateEntryCount: 0, packCount: 0,
+      current: { progress: 1, privateEntries: 1, packs: 0 }
+    });
+    await target.put("user_settings", createUserSettingsRecord(createDrillSettings(), timestamp));
+    await expect(prepared.prepared.restore()).rejects.toMatchObject({ reason: "revision" });
+    expect(await target.count("practice_records")).toBe(1);
+    prepared.prepared.dispose();
+  });
+
   it("validates once, restores the retained set atomically, and preserves unselected private text", async () => {
     const source = new MemoryAppStorage();
     await source.put("user_settings", createUserSettingsRecord(createDrillSettings({ questionCount: 6 }), timestamp));

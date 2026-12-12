@@ -48,6 +48,8 @@ export interface CompleteBackupRestoreResult {
 
 export interface CompleteBackupSummary {
   fileBytes: number;
+  packsIncluded: boolean;
+  privateTextIncluded: boolean;
   packCount: number;
   preferencesIncluded: boolean;
   privateEntryCount: number;
@@ -104,7 +106,7 @@ export async function createCompleteBackupFromStorage(
 
   return createCompleteBackup(snapshot, {
     ...creationOptions,
-    ...(includesPreferences ? { preferences: readPreferences(preferenceStorage) } : {})
+    ...(includesPreferences ? { preferences: readBackupPreferences(preferenceStorage) } : {})
   });
 }
 
@@ -117,7 +119,7 @@ export async function createCompleteBackupFilesFromStorage(
   return createCompleteBackupSet(snapshot, {
     ...creationOptions,
     ...(creationOptions.selectedOptionalScopes?.includes("preferences")
-      ? { preferences: readPreferences(preferenceStorage) }
+      ? { preferences: readBackupPreferences(preferenceStorage) }
       : {})
   });
 }
@@ -154,7 +156,8 @@ export async function restoreCompleteBackupFiles(
 export async function replaceValidatedCompleteBackupSet(
   storage: AppStorage,
   validation: Extract<Awaited<ReturnType<typeof validateCompleteBackupSet>>, { status: "valid" }>,
-  expectedGeneration?: number
+  expectedGeneration?: number,
+  expectedRevision?: number
 ): Promise<CompleteBackupRestoreResult["backup"]> {
 
   const first = validation.backups[0];
@@ -194,7 +197,7 @@ export async function replaceValidatedCompleteBackupSet(
   await storage.replaceSnapshot(normalizeSnapshotTimestamps({
     ...progress,
     ...packs
-  }), { expectedGeneration, ...(includesPrivateText ? {} : {
+  }), { expectedGeneration, expectedRevision, ...(includesPrivateText ? {} : {
     readStores: privatePreservationStoreNames,
     preserve: (current) => normalizeSnapshotTimestamps({
       ...preservePrivateData(progress, {
@@ -223,6 +226,8 @@ export function createCompleteBackupSummary(
 
   return {
     fileBytes: sourceBytes,
+    packsIncluded: backup.selectedScopes.includes("packs"),
+    privateTextIncluded: backup.selectedScopes.includes("private_text"),
     packCount: backup.sections.packs?.length ?? 0,
     preferencesIncluded: backup.selectedScopes.includes("preferences"),
     privateEntryCount: backup.selectedScopes.includes("private_text")
@@ -238,8 +243,15 @@ export function buildCompleteBackupFileName(exportedAt: string): string {
   return `open-prep-complete-backup-${exportedAt.slice(0, 10)}.json`;
 }
 
-function readPreferences(storage: PreferenceReader | undefined): Partial<Record<keyof CompleteBackupPreferences, unknown>> {
-  return Object.fromEntries(localPreferenceKeys.map((key) => [key, storage?.getItem(key)]));
+export function readBackupPreferences(storage: PreferenceReader | undefined = getLocalStorage()): Partial<Record<keyof CompleteBackupPreferences, unknown>> {
+  if (storage !== undefined) {
+    try {
+      return Object.fromEntries(localPreferenceKeys.map((key) => [key, storage.getItem(key)]));
+    } catch {
+      // A missing key has a default. A failed read must never be backed up as that default.
+    }
+  }
+  throw new Error("Preferences could not be read. Deselect preferences and try again.");
 }
 
 function writePreferences(storage: PreferenceWriter | undefined, preferences: CompleteBackupPreferences): string[] {

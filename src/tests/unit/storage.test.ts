@@ -15,7 +15,7 @@ import { MemoryAppStorage } from "@/tests/unit/memoryAppStorage";
 describe("typed app storage", () => {
   it("defines the MVP IndexedDB stores", () => {
     expect(appDatabaseName).toBe("consulting_math_drill_tool");
-    expect(appDatabaseVersion).toBe(13);
+    expect(appDatabaseVersion).toBe(14);
     expect(progressStoreNames).toEqual([
       "drill_sessions",
       "responses",
@@ -151,6 +151,30 @@ describe("typed app storage", () => {
     await storage.clearAll();
 
     expect(await storage.getAll("drill_sessions")).toEqual([]);
+  });
+
+  it("advances the shared revision once per committed write, including replacement and reset", async () => {
+    const storage = new MemoryAppStorage();
+    const session = storedDrillSession();
+    expect(await storage.getRevision()).toBe(0);
+    await storage.put("drill_sessions", session);
+    const reviewed = await storage.atomic({ stores: [] }, ({ revision }) => ({ operations: [], result: revision }));
+    expect(reviewed).toBe(1);
+    await storage.mutate([]);
+    await storage.mutate([
+      { storeName: "drill_sessions", type: "delete", key: session.id },
+      { storeName: "drill_sessions", type: "put", value: session }
+    ], { expectedRevision: reviewed });
+    expect(await storage.getRevision()).toBe(2);
+    await expect(storage.replaceSnapshot({ drill_sessions: [] }, { expectedRevision: reviewed })).rejects.toMatchObject({ reason: "revision" });
+    expect(await storage.getRevision()).toBe(2);
+    expect(await storage.count("drill_sessions")).toBe(1);
+    await storage.replaceSnapshot({ drill_sessions: [] }, { expectedRevision: 2 });
+    await storage.clearAll();
+    expect(await storage.getRevision()).toBe(4);
+    const failing = new MemoryAppStorage(1);
+    await expect(failing.clearAll()).rejects.toThrow("Injected atomic mutation failure");
+    expect(await failing.getRevision()).toBe(0);
   });
 
   it("commits multi-store mutations together in the storage test double", async () => {

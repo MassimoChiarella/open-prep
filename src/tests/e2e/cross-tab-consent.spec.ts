@@ -33,6 +33,38 @@ test("@browser-smoke a personal clear needs renewed consent after an edit with i
   await expect(firms(editor)).toHaveValue("Updated firm");
 });
 
+for (const action of ["Reset Local Data", "Clear All Saved App Data"]) {
+  test(`@browser-smoke @release-check ${action} requires renewed consent for a same-count save in another tab`, async ({ context, page }) => {
+    const editor = await context.newPage();
+    await editor.goto(plan);
+    await saveFirm(editor, "Original firm");
+    await page.goto("/settings/");
+    await page.getByTestId("settings-reset").locator(":scope > summary").click();
+    const button = page.getByRole("button", { name: action, exact: true });
+    const section = button.locator("xpath=ancestor::section[1]");
+    const consent = section.getByRole("checkbox");
+    await consent.check();
+    const counts = await section.locator("dl").innerText();
+    await saveFirm(editor, "Updated firm");
+    await page.bringToFront();
+    await button.click();
+    await expect(section.getByText(/Saved data changed/)).toBeVisible();
+    await expect(consent).not.toBeChecked();
+    await expect(button).toBeDisabled();
+    expect(await section.locator("dl").innerText()).toBe(counts);
+    await editor.reload();
+    await expect(firms(editor)).toHaveValue("Updated firm");
+    await page.bringToFront();
+    await consent.check();
+    await button.click();
+    await expect(page).toHaveURL("/");
+    await expect(editor).toHaveURL("/");
+    await editor.goto(plan);
+    await expect(editor.getByRole("button", { name: "Save Profile", exact: true })).toBeVisible();
+    await expect(firms(editor)).toHaveValue("");
+  });
+}
+
 test("@browser-smoke a stale weekly target edit preserves a newer profile", async ({ context, page }) => {
   await page.goto(plan);
   await saveFirm(page, "Original firm");

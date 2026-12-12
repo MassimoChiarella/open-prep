@@ -7,7 +7,7 @@ import { MemoryAppStorage } from "@/tests/unit/memoryAppStorage";
 
 vi.mock("@/lib/storage/indexedDbAppStorage", () => ({ createIndexedDbAppStorage: vi.fn() }));
 
-const emptyInventory = () => ({ indexedDbRecords: 0, installedPacks: 0, personal: { generation: 0, personalRevision: 0, fitStories: 0, fullCaseDrafts: 0, marketSizingNotes: 0, preparationProfiles: 0, totalItems: 0 } });
+const emptyInventory = () => ({ generation: 0, revision: 0, indexedDbRecords: 0, installedPacks: 0, personal: { generation: 0, personalRevision: 0, fitStories: 0, fullCaseDrafts: 0, marketSizingNotes: 0, preparationProfiles: 0, totalItems: 0 } });
 
 describe("local data inventory preparation", () => {
   let storage: MemoryAppStorage;
@@ -26,7 +26,7 @@ describe("local data inventory preparation", () => {
     const snapshot = vi.spyOn(storage, "getSnapshot");
     const scan = vi.spyOn(storage, "scan");
     expect(await readLocalDataRecordInventory(storage)).toEqual({
-      indexedDbRecords: 3, installedPacks: 1, personal: { generation: 0, personalRevision: 2, fitStories: 1, fullCaseDrafts: 0, marketSizingNotes: 1, preparationProfiles: 0, totalItems: 2 }
+      generation: 0, revision: 3, indexedDbRecords: 3, installedPacks: 1, personal: { generation: 0, personalRevision: 2, fitStories: 1, fullCaseDrafts: 0, marketSizingNotes: 1, preparationProfiles: 0, totalItems: 2 }
     });
     expect(snapshot).not.toHaveBeenCalled();
     expect(scan.mock.calls.map(([store]) => store)).toEqual(["practice_records", "market_sizing_attempts"]);

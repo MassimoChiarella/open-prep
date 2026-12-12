@@ -26,7 +26,8 @@ import type {
 } from "@/lib/domain";
 
 export const appDatabaseName = "consulting_math_drill_tool";
-export const appDatabaseVersion = 13;
+// Retire connections which can write without advancing the shared revision.
+export const appDatabaseVersion = 14;
 export const drillDraftIndexName = "draft_key";
 // Coordination is local to this database and is deliberately absent from learner exports.
 export const appCoordinationStoreName = "_coordination";
@@ -342,6 +343,7 @@ export type AppStorageReads = Partial<{ [TStore in AppStoreName]: readonly AppSt
 
 export interface AppStorageAtomicView {
   generation: number;
+  revision: number;
   personalRevision: number;
   get<TStore extends AppStoreName>(storeName: TStore, key: AppStoreKey<TStore>): AppStoreValue<TStore> | undefined;
   getAll<TStore extends AppStoreName>(storeName: TStore): AppStoreValue<TStore>[];
@@ -349,11 +351,20 @@ export interface AppStorageAtomicView {
   practiceRecordToken(id: string): DrillSessionWriteToken;
 }
 
-export interface AppStorageAtomicOptions {
+export interface AppStorageMutationOptions {
+  expectedGeneration?: number;
+  expectedRevision?: number;
+  advanceGeneration?: boolean;
+}
+
+export interface AppStorageAtomicOptions extends AppStorageMutationOptions {
   stores: readonly AppStoreName[];
   reads?: AppStorageReads;
-  expectedGeneration?: number;
-  advanceGeneration?: boolean;
+}
+
+export interface AppStorageReplacementOptions extends Omit<AppStorageMutationOptions, "advanceGeneration"> {
+  preserve?: (current: AppStorageReplacement) => AppStorageReplacement;
+  readStores?: readonly AppStoreName[];
 }
 
 export interface AppStorageAtomicDecision<TResult> {
@@ -362,8 +373,8 @@ export interface AppStorageAtomicDecision<TResult> {
 }
 
 export class AppStorageConflictError extends Error {
-  constructor(readonly reason: "generation" | "session" | "practice") {
-    super(reason === "generation"
+  constructor(readonly reason: "generation" | "revision" | "session" | "practice") {
+    super(reason === "generation" || reason === "revision"
       ? "Local data changed. Reload before saving new work."
       : "This attempt changed in another tab. Review the saved attempt or keep your work separately.");
     this.name = "AppStorageConflictError";
@@ -372,6 +383,8 @@ export class AppStorageConflictError extends Error {
 
 export interface AppStorage {
   getGeneration(): Promise<number>;
+  /** Uncached, advances once per committed write, including resets. */
+  getRevision(): Promise<number>;
   getLatestDrillDraft(draftKey: string): Promise<StoredDrillSession | undefined>;
   getDrillSession(id: string): Promise<{ session?: StoredDrillSession; token: DrillSessionWriteToken }>;
   atomic<TResult>(
@@ -400,12 +413,8 @@ export interface AppStorage {
   put<TStore extends AppStoreName>(storeName: TStore, value: AppStoreValue<TStore>): Promise<void>;
   delete<TStore extends AppStoreName>(storeName: TStore, key: AppStoreKey<TStore>): Promise<void>;
   clear<TStore extends AppStoreName>(storeName: TStore): Promise<void>;
-  mutate(operations: readonly AppStorageMutation[], options?: Pick<AppStorageAtomicOptions, "expectedGeneration" | "advanceGeneration">): Promise<void>;
-  replaceSnapshot(snapshot: AppStorageReplacement, options?: {
-    expectedGeneration?: number;
-    preserve?: (current: AppStorageReplacement) => AppStorageReplacement;
-    readStores?: readonly AppStoreName[];
-  }): Promise<void>;
+  mutate(operations: readonly AppStorageMutation[], options?: AppStorageMutationOptions): Promise<void>;
+  replaceSnapshot(snapshot: AppStorageReplacement, options?: AppStorageReplacementOptions): Promise<void>;
   clearAll(): Promise<void>;
   close(): void;
 }

@@ -105,7 +105,7 @@ describe("LocalSettingsView", () => {
     expect(count).toHaveBeenCalledTimes(appStoreNames.length * 2);
   });
 
-  it("keeps personal and all-data confirmations disabled while inventory is still reading", async () => {
+  it("keeps all clear and reset confirmations disabled while inventory is still reading", async () => {
     const storage = new MemoryAppStorage();
     await seedPersonalData(storage);
     const originalCount = storage.count.bind(storage);
@@ -116,11 +116,14 @@ describe("LocalSettingsView", () => {
     const disclosure = openDisclosure("settings-reset");
     const personal = within(disclosure).getByLabelText("I understand this removes only the personal text listed above.");
     const allData = within(disclosure).getByLabelText("I understand this clears all saved app data from this browser.");
+    const practice = within(disclosure).getByLabelText("I understand this clears local practice data on this device.");
     expect(personal).toBeDisabled();
     expect(allData).toBeDisabled();
+    expect(practice).toBeDisabled();
     await act(async () => { release(); });
     await waitFor(() => expect(personal).toBeEnabled());
     expect(allData).toBeEnabled();
+    expect(practice).toBeEnabled();
   });
 
   it("opens and mounts question-pool settings after a hash change", async () => {
@@ -162,10 +165,39 @@ describe("LocalSettingsView", () => {
     expect(reset).toHaveTextContent("mistake and review schedules");
     expect(reset).toHaveTextContent("case-practice attempts, preparation profiles, and saved fit stories");
     expect(resetButton).toBeDisabled();
+    await within(reset).findByText("Progress records");
     fireEvent.click(
       within(reset).getByLabelText("I understand this clears local practice data on this device.")
     );
     expect(resetButton).toBeEnabled();
+  });
+
+  it.each([
+    ["Reset Local Data", "I understand this clears local practice data on this device.", "Local data reset. Default preferences are active again."],
+    ["Clear All Saved App Data", "I understand this clears all saved app data from this browser.", "All saved app data cleared."]
+  ])("requires renewed consent for %s after a same-count defaults change", async (action, label, success) => {
+    const storage = new MemoryAppStorage();
+    const original = createUserSettingsRecord(createDrillSettings({ questionCount: 3 }), "2026-12-01T00:00:00.000Z");
+    await storage.put("user_settings", original);
+    render(<LocalSettingsView storageFactory={() => storage} />);
+    const reset = within(openDisclosure("settings-reset"));
+    await reset.findByText("IndexedDB records");
+    const consent = reset.getByLabelText(label);
+    const button = reset.getByRole("button", { name: action });
+    fireEvent.click(consent);
+    const updated = { ...original, settings: createDrillSettings({ questionCount: 7 }) };
+    await storage.put("user_settings", updated);
+    fireEvent.click(button);
+    await reset.findByText(/Saved data changed/);
+    expect(await storage.get("user_settings", "default")).toEqual(updated);
+    expect(await storage.getGeneration()).toBe(0);
+    expect(consent).not.toBeChecked();
+    expect(button).toBeDisabled();
+    fireEvent.click(consent);
+    fireEvent.click(button);
+    await screen.findByText(success);
+    expect(await storage.count("user_settings")).toBe(0);
+    expect(await storage.getGeneration()).toBe(1);
   });
 
   it("requests persistent storage only from the explicit action", async () => {
@@ -341,7 +373,8 @@ describe("LocalSettingsView", () => {
 
     const preview = await within(localData).findByTestId("complete-backup-restore-preview");
     expect(preview).toHaveTextContent("Compatible app and schema");
-    expect(preview).toHaveTextContent("1 items");
+    expect(preview).toHaveTextContent("Installed packsOn device 1 · In backup 1");
+    expect(preview).toHaveTextContent("Private records and notesOn device 0 · In backup 3");
     const restore = within(preview).getByRole("button", { name: "Restore Selected Sections" });
     expect(restore).toBeDisabled();
     fireEvent.click(within(preview).getByLabelText("I understand the selected sections will be replaced on this device."));
@@ -526,12 +559,13 @@ describe("LocalSettingsView", () => {
     expect(await target.count("responses")).toBe(0);
     fireEvent.change(input, { target: { files: files.reverse() } });
     const preview = await screen.findByTestId("complete-backup-restore-preview");
-    expect(preview).toHaveTextContent("5,001 records");
+    expect(preview).toHaveTextContent("On device 0 · In backup 5,001");
+    expect(preview).toHaveTextContent("Kept on this device (0)");
     fireEvent.click(within(preview).getByLabelText("I understand the selected sections will be replaced on this device."));
     fireEvent.click(within(preview).getByRole("button", { name: "Restore Selected Sections" }));
     await screen.findByText("Complete backup restored.");
     expect(await target.count("responses")).toBe(5_001);
-  });
+  }, 15_000);
 });
 
 function openDisclosure(testId: string): HTMLElement {

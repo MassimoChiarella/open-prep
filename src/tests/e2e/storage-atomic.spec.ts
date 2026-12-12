@@ -27,7 +27,9 @@ async function seedHistoricalStorage(page: Page, stores: Partial<Record<AppStore
     const request = indexedDB.open(databaseName, version);
     request.onupgradeneeded = () => {
       const database = request.result;
-      database.createObjectStore("_coordination", { keyPath: "id" }).put({ id: "lifecycle", generation: 0 });
+      database.createObjectStore("_coordination", { keyPath: "id" }).put(version === 13
+        ? { id: "lifecycle", generation: 3, personalRevision: 4 }
+        : { id: "lifecycle", generation: 0 });
       for (const name of storeNames) database.createObjectStore(name, { keyPath: "id" });
       for (const [name, field, index] of [
         ["drill_sessions", "updatedAt", "updated_at_id"], ["responses", "submittedAt", "submitted_at_id"],
@@ -38,6 +40,7 @@ async function seedHistoricalStorage(page: Page, stores: Partial<Record<AppStore
         practice.createIndex("kind", "kind");
         practice.createIndex("kind_module", ["kind", "module"]);
       }
+      if (version >= 13) request.transaction!.objectStore("drill_sessions").createIndex("draft_key", "draftKey");
       for (const [name, records] of Object.entries(stores)) {
         for (const record of records ?? []) request.transaction!.objectStore(name).put(record);
       }
@@ -51,6 +54,43 @@ function chronologyBenchmark(id: string, completedAt: string): BenchmarkResultRe
   return { id, completedAt, benchmarkId: "beginner", difficulty: "beginner", sessionId: id,
     score: { accuracy: 1, averageTimeSeconds: 1, categoryBreakdown: [], correctCount: 1, errorBreakdown: [], incorrectCount: 0, totalScore: 100 } };
 }
+
+test("@browser-smoke native shared revision upgrades v13 data and guards replacement without rescanning records", async ({ page }) => {
+  await prepare(page);
+  const record = chronologyBenchmark("saved", "2026-11-30T12:00:00.000Z");
+  await seedHistoricalStorage(page, { benchmark_results: [record] }, 13);
+  const outcome = await page.evaluate(async () => {
+    const api = window.storageTestApi;
+    const storage = api.createIndexedDbAppStorage();
+    const editor = api.createIndexedDbAppStorage();
+    try {
+      const initial = await storage.atomic({ stores: [] }, ({ generation, revision, personalRevision }) => ({
+        operations: [], result: { generation, revision, personalRevision }
+      }));
+      const [saved] = await storage.getAll("benchmark_results");
+      await editor.put("benchmark_results", { ...saved, benchmarkId: "updated" });
+      let reason;
+      try { await storage.replaceSnapshot({ benchmark_results: [] }, { expectedRevision: initial.revision }); }
+      catch (error) { reason = (error as { reason?: string }).reason; }
+      const retained = await storage.get("benchmark_results", saved.id);
+      const revision = await storage.getRevision();
+      await storage.replaceSnapshot({ benchmark_results: [] }, { expectedRevision: revision });
+      const renewed = await storage.getRevision();
+      const remaining = await storage.count("benchmark_results");
+      const olderWriter = await new Promise<string>((resolve) => {
+        const open = indexedDB.open(api.appDatabaseName, 13);
+        open.onerror = () => resolve(open.error?.name ?? "UnknownError");
+        open.onsuccess = () => { open.result.close(); resolve("unexpected success"); };
+      });
+      return { initial, saved, reason, retained, revision, renewed, remaining, olderWriter };
+    } finally { storage.close(); editor.close(); }
+  });
+  expect(outcome).toEqual({
+    initial: { generation: 3, revision: 0, personalRevision: 4 },
+    saved: record, reason: "revision", retained: { ...record, benchmarkId: "updated" },
+    revision: 1, renewed: 2, remaining: 0, olderWriter: "VersionError"
+  });
+});
 
 test("@browser-smoke native v13 draft-key index backfills v12 history and avoids unrelated session reads", async ({ page }) => {
   await prepare(page);
@@ -187,10 +227,10 @@ test("@browser-smoke native generation-advancing clear removes private revision 
   expect(outcome.ordinaryClear).toContainEqual({ id: `practice:${outcome.id}`, revision: 3 });
   expect(outcome.rollbackError).toBe("QuotaExceededError");
   expect(outcome.afterFailure).toEqual(outcome.beforeFailure);
-  expect(outcome.cleared).toEqual([{ id: "lifecycle", generation: 1 }]);
+  expect(outcome.cleared).toEqual([{ id: "lifecycle", generation: 1, revision: 5, personalRevision: 0 }]);
   expect(outcome.staleReason).toBe("generation");
   expect(outcome.fresh).toEqual({ generation: 1, revision: 1, exists: true });
-  expect(outcome.replaced).toEqual([{ id: "lifecycle", generation: 2 }, { id: `practice:${outcome.id}`, revision: 1 }]);
+  expect(outcome.replaced).toEqual([{ id: "lifecycle", generation: 2, revision: 7, personalRevision: 0 }, { id: `practice:${outcome.id}`, revision: 1 }]);
   expect(outcome.saved?.id).toBe(outcome.id);
 });
 

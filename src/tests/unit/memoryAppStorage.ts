@@ -7,9 +7,11 @@ import {
   type AppStorageAtomicView,
   type AppStorageAtomicDecision,
   type AppStorageMutation,
+  type AppStorageMutationOptions,
   type AppStoragePage,
   type AppStoragePageOptions,
   type AppStorageReplacement,
+  type AppStorageReplacementOptions,
   type AppStorageSnapshot,
   type AppIndexedStoreName,
   type AppStoreIndexName,
@@ -26,7 +28,7 @@ import { compareTimestampIndexKeys } from "@/lib/storage/storageChronology";
 
 export class MemoryAppStorage implements AppStorage {
   private readonly stores = new Map<AppStoreName, Map<IDBValidKey, AppDatabaseSchema[AppStoreName]>>();
-  private readonly coordination = { generation: 0, personalRevision: 0, revisions: new Map<string, number>(), practiceRevisions: new Map<string, number>() };
+  private readonly coordination = { generation: 0, revision: 0, personalRevision: 0, revisions: new Map<string, number>(), practiceRevisions: new Map<string, number>() };
 
   constructor(private readonly failMutationAt?: number) {
     for (const storeName of appStoreNames) {
@@ -35,6 +37,7 @@ export class MemoryAppStorage implements AppStorage {
   }
 
   async getGeneration(): Promise<number> { return this.coordination.generation; }
+  async getRevision(): Promise<number> { return this.coordination.revision; }
 
   async getDrillSession(id: string) {
     const value = this.getStore("drill_sessions").get(id);
@@ -58,18 +61,22 @@ export class MemoryAppStorage implements AppStorage {
     if (options.expectedGeneration !== undefined && options.expectedGeneration !== this.coordination.generation) {
       throw new AppStorageConflictError("generation");
     }
+    if (options.expectedRevision !== undefined && options.expectedRevision !== this.coordination.revision) {
+      throw new AppStorageConflictError("revision");
+    }
     const reads = options.reads ?? {};
     const records: AppStorageReplacement = {};
     for (const storeName of Object.keys(reads) as AppStoreName[]) {
       const keys = reads[storeName]!;
       (records as Record<string, unknown[]>)[storeName] = this.peekAll(storeName).filter((record) => keys === "all" || keys.includes(record.id as never));
     }
-    const decision = decide(createAtomicView(records, reads, this.coordination.generation, this.coordination.revisions, this.coordination.practiceRevisions, this.coordination.personalRevision));
+    const decision = decide(createAtomicView(records, reads, this.coordination, this.coordination.revisions, this.coordination.practiceRevisions));
     if (typeof (decision as unknown as { then?: unknown }).then === "function") throw new Error("Atomic decisions must be synchronous.");
     for (const operation of decision.operations) {
       if (!options.stores.includes(operation.storeName)) throw new Error(`Atomic write store was not declared: ${operation.storeName}.`);
     }
     this.applyOperations(decision.operations, options.advanceGeneration === true);
+    if (options.advanceGeneration || decision.operations.length > 0) this.coordination.revision += 1;
     if (options.advanceGeneration) {
       this.coordination.generation += 1;
       this.coordination.personalRevision = 0;
@@ -157,6 +164,7 @@ export class MemoryAppStorage implements AppStorage {
   /** Represents an older app or an external database edit, bypassing today's write validation. */
   seedLegacy<TStore extends AppStoreName>(storeName: TStore, value: AppStoreValue<TStore>): void {
     this.getStore(storeName).set(value.id, structuredClone(value));
+    this.coordination.revision += 1;
     if (storeName === "drill_sessions") this.coordination.revisions.set(value.id, (this.coordination.revisions.get(value.id) ?? 0) + 1);
     if (storeName === "practice_records" && (isPrivateDraftKey(value.id) || (value as AppDatabaseSchema["practice_records"]).kind === "fit_story")) this.coordination.practiceRevisions.set(value.id, (this.coordination.practiceRevisions.get(value.id) ?? 0) + 1);
   }
@@ -169,7 +177,7 @@ export class MemoryAppStorage implements AppStorage {
     await this.mutate([{ storeName, type: "clear" }]);
   }
 
-  async mutate(operations: readonly AppStorageMutation[], options: Pick<AppStorageAtomicOptions, "expectedGeneration" | "advanceGeneration"> = {}): Promise<void> {
+  async mutate(operations: readonly AppStorageMutation[], options: AppStorageMutationOptions = {}): Promise<void> {
     await this.atomic({ ...options, stores: [...new Set(operations.map(({ storeName }) => storeName))] }, () => ({ operations, result: undefined }));
   }
 
@@ -219,14 +227,10 @@ export class MemoryAppStorage implements AppStorage {
     this.coordination.practiceRevisions = practiceRevisions;
   }
 
-  async replaceSnapshot(snapshot: AppStorageReplacement, options: {
-    expectedGeneration?: number;
-    preserve?: (current: AppStorageReplacement) => AppStorageReplacement;
-    readStores?: readonly AppStoreName[];
-  } = {}): Promise<void> {
+  async replaceSnapshot(snapshot: AppStorageReplacement, options: AppStorageReplacementOptions = {}): Promise<void> {
     const storeNames = Object.keys(snapshot) as AppStoreName[];
     const readStores = options.readStores ?? [];
-    await this.atomic({ stores: storeNames, advanceGeneration: true, expectedGeneration: options.expectedGeneration,
+    await this.atomic({ stores: storeNames, advanceGeneration: true, expectedGeneration: options.expectedGeneration, expectedRevision: options.expectedRevision,
       reads: Object.fromEntries(readStores.map((name) => [name, "all" as const]))
     }, (view) => {
       const current = Object.fromEntries(readStores.map((name) => [name, view.getAll(name)])) as AppStorageReplacement;

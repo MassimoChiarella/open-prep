@@ -29,15 +29,54 @@ describe("clear all saved app data", () => {
     const scan = vi.spyOn(storage, "scan");
 
     await expect(previewAllSavedAppData(storage, { preferenceStorage: preferences })).resolves.toEqual({
+      generation: 0,
+      revision: appStoreNames.length + 3,
       indexedDbRecords: appStoreNames.length + 3,
       installedPacks: 1,
       personalItems: 3,
       preferenceCount: 2,
+      preferenceValues: ["fr", null, "untimed", null],
       preferencesAvailable: true
     });
     expect(snapshot).not.toHaveBeenCalled();
     expect(count.mock.calls.map(([storeName]) => storeName)).toEqual(appStoreNames);
     expect(scan.mock.calls.map(([storeName]) => storeName)).toEqual(["practice_records", "market_sizing_attempts"]);
+  });
+
+  it("keeps same-count changes to records or preferences and asks for new consent", async () => {
+    const storage = new MemoryAppStorage();
+    const preferenceStorage = new TestPreferenceStorage();
+    const publishInvalidation = vi.fn(() => "storage" as const);
+    await storage.put("question_packs", { id: "pack", title: "Original" } as never);
+    preferenceStorage.setItem(localPreferenceKeys[0], "fr");
+    const reviewed = await previewAllSavedAppData(storage, { preferenceStorage });
+    await storage.put("question_packs", { id: "pack", title: "Replacement" } as never);
+    await expect(clearAllSavedAppData(storage, { reviewed, preferenceStorage, publishInvalidation })).rejects.toMatchObject({ reason: "revision" });
+    const updated = await previewAllSavedAppData(storage, { preferenceStorage });
+    preferenceStorage.setItem(localPreferenceKeys[0], "en");
+    await expect(clearAllSavedAppData(storage, { reviewed: updated, preferenceStorage, publishInvalidation })).rejects.toMatchObject({ reason: "revision" });
+    expect((await storage.get("question_packs", "pack"))?.title).toBe("Replacement");
+    expect(await storage.getGeneration()).toBe(0);
+    expect(preferenceStorage.removalAttempts).toEqual([]);
+    expect(publishInvalidation).not.toHaveBeenCalled();
+
+    const renewed = await previewAllSavedAppData(storage, { preferenceStorage });
+    await clearAllSavedAppData(storage, { reviewed: renewed, preferenceStorage, publishInvalidation });
+    expect(await storage.count("question_packs")).toBe(0);
+    expect(preferenceStorage.getItem(localPreferenceKeys[0])).toBeNull();
+    expect(publishInvalidation).toHaveBeenCalledOnce();
+  });
+
+  it("retains a preference changed while IndexedDB commits and reports partial completion", async () => {
+    const storage = new MemoryAppStorage();
+    const preferenceStorage = new TestPreferenceStorage();
+    const key = localPreferenceKeys[0];
+    preferenceStorage.setItem(key, "fr");
+    const reviewed = await previewAllSavedAppData(storage, { preferenceStorage });
+    const pending = clearAllSavedAppData(storage, { reviewed, preferenceStorage, publishInvalidation: () => "storage" });
+    preferenceStorage.setItem(key, "en");
+    await expect(pending).resolves.toMatchObject({ status: "partial", preferences: { failedKeys: [key] } });
+    expect(preferenceStorage.getItem(key)).toBe("en");
   });
 
   it("atomically clears every store, then every preference, and publishes success", async () => {
@@ -48,6 +87,7 @@ describe("clear all saved app data", () => {
     for (const key of localPreferenceKeys) preferences.setItem(key, `value:${key}`);
 
     const result = await clearAllSavedAppData(storage, {
+      reviewed: await previewAllSavedAppData(storage, { preferenceStorage: preferences }),
       preferenceStorage: preferences,
       publishInvalidation
     });
@@ -73,6 +113,7 @@ describe("clear all saved app data", () => {
     for (const key of localPreferenceKeys) preferences.setItem(key, `value:${key}`);
 
     await expect(clearAllSavedAppData(storage, {
+      reviewed: await previewAllSavedAppData(storage, { preferenceStorage: preferences }),
       preferenceStorage: preferences,
       publishInvalidation
     })).rejects.toThrow("Injected atomic mutation failure at operation 1.");
@@ -94,6 +135,7 @@ describe("clear all saved app data", () => {
     for (const key of localPreferenceKeys) preferences.setItem(key, `value:${key}`);
 
     const result = await clearAllSavedAppData(storage, {
+      reviewed: await previewAllSavedAppData(storage, { preferenceStorage: preferences }),
       preferenceStorage: preferences,
       publishInvalidation
     });
@@ -118,6 +160,7 @@ describe("clear all saved app data", () => {
     const preferences = new TestPreferenceStorage();
 
     await expect(clearAllSavedAppData(unavailableStorage, {
+      reviewed: await previewAllSavedAppData(unavailableStorage, { preferenceStorage: preferences }),
       preferenceStorage: preferences,
       publishInvalidation: () => "unavailable"
     })).resolves.toMatchObject({
@@ -125,6 +168,7 @@ describe("clear all saved app data", () => {
       status: "partial"
     });
     await expect(clearAllSavedAppData(failedStorage, {
+      reviewed: await previewAllSavedAppData(failedStorage, { preferenceStorage: preferences }),
       preferenceStorage: preferences,
       publishInvalidation: () => {
         throw new Error("Injected publish failure.");
@@ -138,8 +182,11 @@ describe("clear all saved app data", () => {
   it("never accesses the network", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch");
 
-    await clearAllSavedAppData(new MemoryAppStorage(), {
-      preferenceStorage: new TestPreferenceStorage(),
+    const storage = new MemoryAppStorage();
+    const preferenceStorage = new TestPreferenceStorage();
+    await clearAllSavedAppData(storage, {
+      reviewed: await previewAllSavedAppData(storage, { preferenceStorage }),
+      preferenceStorage,
       publishInvalidation: () => "storage"
     });
 

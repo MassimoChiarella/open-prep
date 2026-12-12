@@ -1,12 +1,12 @@
 import { createBackupWorker, requestBackupWorker } from "@/features/settings/backupWorkerRequest";
-import { completeRestoreMetadata, readAndValidateCompleteRestore, summarizeCompleteRestore, type CompleteRestoreMetadata, type CompleteRestorePreview } from "@/features/settings/completeBackupRestoreData";
-import { replaceValidatedCompleteBackupSet, restoreCompleteBackupPreferences, type CompleteBackupRestoreResult, type CompleteBackupSummary } from "@/features/settings/completeBackupStorage";
+import { completeRestoreMetadata, readAndValidateCompleteRestore, reviewCompleteRestore, type CompleteRestoreMetadata, type CompleteRestorePreview, type CompleteRestoreSummary } from "@/features/settings/completeBackupRestoreData";
+import { replaceValidatedCompleteBackupSet, restoreCompleteBackupPreferences, type CompleteBackupRestoreResult } from "@/features/settings/completeBackupStorage";
 import { publishLocalDataInvalidation } from "@/features/settings/localDataInvalidation";
 import type { AppStorage } from "@/lib/storage/appStorageTypes";
 import { createIndexedDbAppStorage } from "@/lib/storage/indexedDbAppStorage";
 
 export interface PreparedCompleteRestore {
-  summary: CompleteBackupSummary;
+  summary: CompleteRestoreSummary;
   restore(): Promise<CompleteRestoreMetadata & { preferenceResult: CompleteBackupRestoreResult["preferences"] }>;
   dispose(): void;
 }
@@ -31,13 +31,14 @@ export async function prepareCompleteRestore(
   try {
     const expectedGeneration = await storage.getGeneration();
     signal.throwIfAborted();
-    let summary: CompleteBackupSummary;
+    let summary: CompleteRestoreSummary;
     let apply: () => Promise<CompleteRestoreMetadata>;
     if (storageFactory !== createIndexedDbAppStorage || typeof Worker === "undefined") {
       const validation = await readAndValidateCompleteRestore(files, signal);
       if (validation.status === "invalid") { dispose(); return validation; }
-      summary = summarizeCompleteRestore(validation);
-      apply = async () => completeRestoreMetadata(await replaceValidatedCompleteBackupSet(storage, validation, expectedGeneration));
+      const reviewed = await reviewCompleteRestore(storage, validation);
+      summary = reviewed.summary;
+      apply = async () => completeRestoreMetadata(await replaceValidatedCompleteBackupSet(storage, validation, expectedGeneration, reviewed.revision));
     } else {
       worker = createBackupWorker("complete-backup-restore");
       const preview = await requestBackupWorker<CompleteRestorePreview>(worker, { id: 0, operation: "restore_prepare", files: [...files], expectedGeneration }, signal, "Complete backup validation failed.");

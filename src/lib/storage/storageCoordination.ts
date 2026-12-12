@@ -18,11 +18,11 @@ export function affectsPersonalData(operation: AppStorageMutation): boolean {
 export function createAtomicView(
   records: AppStorageReplacement,
   reads: AppStorageReads,
-  generation: number,
+  lifecycle: Pick<AppStorageAtomicView, "generation" | "revision" | "personalRevision">,
   revisions: ReadonlyMap<string, number>,
-  practiceRevisions: ReadonlyMap<string, number> = new Map(),
-  personalRevision = 0
+  practiceRevisions: ReadonlyMap<string, number>
 ): AppStorageAtomicView {
+  const { generation, revision, personalRevision } = lifecycle;
   function get<TStore extends AppStoreName>(storeName: TStore, key: AppStoreKey<TStore>): AppStoreValue<TStore> | undefined {
     const requested = reads[storeName];
     if (requested !== "all" && !requested?.includes(key as never)) {
@@ -32,6 +32,7 @@ export function createAtomicView(
   }
   return {
     generation,
+    revision,
     personalRevision,
     get,
     getAll: <TStore extends AppStoreName>(storeName: TStore): AppStoreValue<TStore>[] => {

@@ -1,5 +1,6 @@
 import { createDrillSettings } from "@/features/drills/drillSettings";
 import { publishLocalDataInvalidation } from "@/features/settings/localDataInvalidation";
+import type { ReviewedLocalData } from "@/features/settings/localDataRecordInventory";
 import type { DrillSettings } from "@/lib/domain";
 import {
   progressStoreNames,
@@ -23,8 +24,10 @@ export async function saveUserDrillSettings(
   await storage.put("user_settings", createUserSettingsRecord(settings, updatedAt));
 }
 
-export async function resetLocalData(storage: AppStorage): Promise<void> {
-  await storage.mutate(progressStoreNames.map((storeName) => ({ storeName, type: "clear" })), { advanceGeneration: true });
+export async function resetLocalData(storage: AppStorage, reviewed: ReviewedLocalData): Promise<void> {
+  await storage.mutate(progressStoreNames.map((storeName) => ({ storeName, type: "clear" })), {
+    advanceGeneration: true, expectedGeneration: reviewed.generation, expectedRevision: reviewed.revision
+  });
   publishLocalDataInvalidation("progress_replaced");
 }
 

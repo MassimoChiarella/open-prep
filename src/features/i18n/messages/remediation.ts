@@ -3,6 +3,83 @@ import type { PartialMessageCatalog } from "@/features/i18n/i18n";
 type Translations = readonly [string, string, string, string, string, string, string, string, string];
 
 const keys: Record<string, Translations> = {
+  "Import contains a store outside the progress export scope.": [
+    "El archivo incluye datos ajenos al progreso.",
+    "Le fichier inclut des données hors du périmètre de la progression.",
+    "Die Datei enthält Daten außerhalb des Fortschrittsexports.",
+    "O arquivo inclui dados fora do escopo do progresso.",
+    "文件中包含超出进度导出范围的数据。",
+    "檔案包含進度匯出範圍以外的資料。",
+    "進捗のエクスポート対象外のデータが含まれています。",
+    "يحتوي الملف على بيانات خارج نطاق تصدير التقدم.",
+    "फ़ाइल में प्रगति के दायरे से बाहर का डेटा है।"
+  ],
+  "Saved data changed. Review the updated counts and confirm again.": [
+    "Los datos cambiaron. Revisa las cantidades y confirma de nuevo.",
+    "Les données ont changé. Vérifiez les nouveaux totaux et confirmez à nouveau.",
+    "Daten geändert. Neue Zahlen prüfen und erneut bestätigen.",
+    "Os dados mudaram. Confira os totais e confirme novamente.",
+    "已保存的数据已更改。请核对最新数量并重新确认。",
+    "已儲存的資料已變更。請核對最新數量並重新確認。",
+    "保存データが変わりました。最新の件数を確認し、再度承認してください。",
+    "تغيّرت البيانات المحفوظة. راجع الأعداد المحدّثة وأكّد مجددًا.",
+    "सेव किया गया डेटा बदला है। नई संख्याएँ जाँचकर फिर पुष्टि करें।"
+  ],
+  "Saved data changed. Select the backup again to review the new counts.": [
+    "Los datos cambiaron. Vuelve a elegir la copia para revisar las cantidades.",
+    "Les données ont changé. Sélectionnez à nouveau la sauvegarde pour vérifier les nouveaux totaux.",
+    "Daten geändert. Sicherung erneut auswählen und die neuen Zahlen prüfen.",
+    "Os dados mudaram. Selecione o backup de novo para conferir os totais.",
+    "已保存的数据已更改。请重新选择备份，核对最新数量。",
+    "已儲存的資料已變更。請重新選擇備份並核對最新數量。",
+    "保存データが変わりました。バックアップを再選択して件数を確認してください。",
+    "تغيّرت البيانات. اختر النسخة الاحتياطية مجددًا لمراجعة الأعداد.",
+    "डेटा बदल गया है। नई संख्याएँ देखने के लिए बैकअप फिर चुनें।"
+  ],
+  "Preferences could not be read. Deselect preferences and try again.": [
+    "No se pudieron leer las preferencias. Desmárcalas y vuelve a intentarlo.",
+    "Lecture des préférences impossible. Décochez-les et réessayez.",
+    "Einstellungen konnten nicht gelesen werden. Auswahl aufheben und erneut versuchen.",
+    "Não foi possível ler as preferências. Desmarque-as e tente novamente.",
+    "无法读取偏好设置。请取消勾选后重试。",
+    "無法讀取偏好設定。請取消勾選後再試。",
+    "設定を読み込めません。設定の選択を解除して再試行してください。",
+    "تعذّرت قراءة التفضيلات. ألغِ تحديدها وحاول مرة أخرى.",
+    "प्राथमिकताएँ पढ़ी नहीं जा सकीं। उनका चयन हटाकर फिर कोशिश करें।"
+  ],
+  "Kept on this device ({count})": [
+    "Se conservan en el dispositivo ({count})",
+    "Conservés sur cet appareil ({count})",
+    "Auf diesem Gerät behalten ({count})",
+    "Mantidos neste dispositivo ({count})",
+    "保留在此设备上（{count}）",
+    "保留在此裝置上（{count}）",
+    "この端末に保持（{count}件）",
+    "ستبقى على هذا الجهاز ({count})",
+    "इस डिवाइस पर रखे जाएँगे ({count})"
+  ],
+  "Will delete all current entries ({count})": [
+    "Se eliminarán las {count} entradas actuales.",
+    "Les {count} entrées actuelles seront supprimées.",
+    "Alle {count} vorhandenen Einträge werden gelöscht.",
+    "Todas as {count} entradas atuais serão excluídas.",
+    "将删除现有全部 {count} 条记录。",
+    "將刪除現有的全部 {count} 筆記錄。",
+    "現在の全{count}件が削除されます。",
+    "سيتم حذف جميع السجلات الحالية البالغ عددها {count}.",
+    "सभी {count} मौजूदा प्रविष्टियाँ मिटा दी जाएँगी।"
+  ],
+  "On device {current} · In backup {incoming}": [
+    "Dispositivo {current} · Copia {incoming}",
+    "Appareil {current} · Sauvegarde {incoming}",
+    "Gerät {current} · Sicherung {incoming}",
+    "Dispositivo {current} · Backup {incoming}",
+    "设备中 {current} · 备份中 {incoming}",
+    "裝置中 {current} · 備份中 {incoming}",
+    "端末 {current}件 · バックアップ {incoming}件",
+    "على الجهاز {current} · في النسخة الاحتياطية {incoming}",
+    "डिवाइस पर {current} · बैकअप में {incoming}"
+  ],
   "Retry filtered ({count})": [
     "Reintentar filtradas ({count})", "Réessayer la sélection ({count})", "Gefilterte wiederholen ({count})",
     "Repetir filtradas ({count})", "重试筛选结果（{count}）", "重試篩選結果（{count}）", "絞り込んで再挑戦（{count}）",

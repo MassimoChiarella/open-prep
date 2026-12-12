@@ -2,7 +2,7 @@ import type { CompleteBackupPreparationRequest, CompleteBackupPreparationRespons
 import { prepareCompleteBackupFilesFromStorage } from "@/features/settings/completeBackupStorage";
 import { replaceValidatedCompleteBackupSet } from "@/features/settings/completeBackupStorage";
 import type { BackupWorkerResponse } from "@/features/settings/backupWorkerRequest";
-import { completeRestoreMetadata, readAndValidateCompleteRestore, summarizeCompleteRestore, type ValidatedCompleteBackupSet } from "@/features/settings/completeBackupRestoreData";
+import { completeRestoreMetadata, readAndValidateCompleteRestore, reviewCompleteRestore, type ValidatedCompleteBackupSet } from "@/features/settings/completeBackupRestoreData";
 import { readLocalDataRecordInventory } from "@/features/settings/localDataRecordInventory";
 import { prepareStandardProgressExportFromStorage } from "@/features/settings/localProgressExport";
 import { IncompatibleStoredRecordError } from "@/features/settings/recordDiagnostics";
@@ -19,6 +19,7 @@ type LocalDataWorkerRequest = CompleteBackupPreparationRequest |
 let validatedRestore: ValidatedCompleteBackupSet | undefined;
 let restoreStorage: ReturnType<typeof createIndexedDbAppStorage> | undefined;
 let restoreGeneration: number | undefined;
+let restoreRevision: number | undefined;
 let recoveryStorage: ReturnType<typeof createIndexedDbAppStorage> | undefined;
 let recoveryPreview: LocalRecoveryPreview | undefined;
 let recoveryGeneration: number | undefined;
@@ -68,12 +69,14 @@ self.addEventListener("message", async (event: MessageEvent<LocalDataWorkerReque
           restoreStorage = undefined;
           response = { id: request.id, result: validation };
         } else {
+          const reviewed = await reviewCompleteRestore(restoreStorage, validation);
+          restoreRevision = reviewed.revision;
           validatedRestore = validation;
-          response = { id: request.id, result: { status: "valid", summary: summarizeCompleteRestore(validation) } };
+          response = { id: request.id, result: { status: "valid", summary: reviewed.summary } };
         }
       } else if (request.operation === "restore_apply") {
         if (validatedRestore === undefined || restoreStorage === undefined || restoreGeneration === undefined) throw new Error("Select a valid backup before restoring.");
-        const backup = await replaceValidatedCompleteBackupSet(restoreStorage, validatedRestore, restoreGeneration);
+        const backup = await replaceValidatedCompleteBackupSet(restoreStorage, validatedRestore, restoreGeneration, restoreRevision);
         validatedRestore = undefined;
         restoreStorage.close();
         restoreStorage = undefined;

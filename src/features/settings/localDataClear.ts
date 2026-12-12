@@ -6,8 +6,8 @@ import {
   localPreferenceKeys,
   type LocalDataInvalidationKind
 } from "@/features/settings/localDataInventory";
-import { readLocalDataRecordInventory, type LocalDataRecordInventory } from "@/features/settings/localDataRecordInventory";
-import type { AppStorage } from "@/lib/storage/appStorageTypes";
+import { readLocalDataRecordInventory, type LocalDataRecordInventory, type ReviewedLocalData } from "@/features/settings/localDataRecordInventory";
+import { AppStorageConflictError, appStoreNames, type AppStorage } from "@/lib/storage/appStorageTypes";
 
 type LocalPreferenceKey = (typeof localPreferenceKeys)[number];
 type PreferenceStorage = Pick<Storage, "getItem" | "removeItem">;
@@ -16,15 +16,17 @@ type InvalidationPublisher = (
 ) => LocalDataInvalidationDelivery | Promise<LocalDataInvalidationDelivery>;
 
 export interface ClearAllSavedAppDataOptions {
+  reviewed: ClearAllSavedAppDataPreview;
   preferenceStorage?: PreferenceStorage | null;
   publishInvalidation?: InvalidationPublisher;
 }
 
-export interface ClearAllSavedAppDataPreview {
+export interface ClearAllSavedAppDataPreview extends ReviewedLocalData {
   indexedDbRecords: number;
   installedPacks: number;
   personalItems: number;
   preferenceCount: number;
+  preferenceValues: readonly (string | null)[] | undefined;
   preferencesAvailable: boolean;
 }
 
@@ -56,31 +58,47 @@ export function createAllSavedAppDataPreview(
     ? getLocalStorage()
     : options.preferenceStorage ?? undefined;
 
+  const preferenceValues = readPreferences(preferenceStorage);
   return {
+    generation: inventory.generation,
+    revision: inventory.revision,
     indexedDbRecords: inventory.indexedDbRecords,
     installedPacks: inventory.installedPacks,
     personalItems: inventory.personal.totalItems,
-    preferenceCount: preferenceStorage === undefined
-      ? 0
-      : localPreferenceKeys.filter((key) => preferenceStorage.getItem(key) !== null).length,
-    preferencesAvailable: preferenceStorage !== undefined
+    preferenceCount: preferenceValues?.filter((value) => value !== null).length ?? 0,
+    preferenceValues,
+    preferencesAvailable: preferenceValues !== undefined
   };
 }
 
 export async function clearAllSavedAppData(
   storage: AppStorage,
-  options: ClearAllSavedAppDataOptions = {}
+  options: ClearAllSavedAppDataOptions
 ): Promise<ClearAllSavedAppDataResult> {
-  await storage.clearAll();
-
+  const { reviewed } = options;
   const preferenceStorage = options.preferenceStorage === undefined
     ? getLocalStorage()
     : options.preferenceStorage ?? undefined;
+  await storage.atomic({
+    stores: appStoreNames, advanceGeneration: true,
+    expectedGeneration: reviewed.generation, expectedRevision: reviewed.revision
+  }, () => {
+    const current = readPreferences(preferenceStorage);
+    if (localPreferenceKeys.some((_, index) => current?.[index] !== reviewed.preferenceValues?.[index])) {
+      throw new AppStorageConflictError("revision");
+    }
+    return { operations: appStoreNames.map((storeName) => ({ storeName, type: "clear" })), result: undefined };
+  });
+
   const failedKeys: LocalPreferenceKey[] = [];
 
-  for (const key of localPreferenceKeys) {
+  // localStorage cannot join IndexedDB's transaction. Keep changes made while it committed.
+  for (const [index, key] of localPreferenceKeys.entries()) {
     try {
-      if (preferenceStorage === undefined) throw new Error("Preference storage is unavailable.");
+      if (preferenceStorage === undefined || preferenceStorage.getItem(key) !== reviewed.preferenceValues?.[index]) {
+        failedKeys.push(key);
+        continue;
+      }
       preferenceStorage.removeItem(key);
     } catch {
       failedKeys.push(key);
@@ -106,6 +124,14 @@ export async function clearAllSavedAppData(
       preferences: { failedKeys, status: failedKeys.length > 0 ? "partial" : "cleared" },
       status: "partial"
     };
+  }
+}
+
+function readPreferences(storage: PreferenceStorage | undefined): (string | null)[] | undefined {
+  try {
+    if (storage !== undefined) return localPreferenceKeys.map((key) => storage.getItem(key));
+  } catch {
+    // Report preferences as unavailable and skip their removal if they cannot be reviewed.
   }
 }
 

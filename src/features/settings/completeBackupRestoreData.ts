@@ -3,9 +3,27 @@ import type { CompleteBackupPreferences, CompleteBackupScope } from "@/features/
 import { validateCompleteBackupSet } from "@/features/settings/completeBackupSet";
 import { createCompleteBackupSummary, type CompleteBackupRestoreResult, type CompleteBackupSummary } from "@/features/settings/completeBackupStorage";
 import type { DrillSettings } from "@/lib/domain";
+import { readLocalDataRecordInventory } from "@/features/settings/localDataRecordInventory";
+import type { AppStorage } from "@/lib/storage/appStorageTypes";
 
 export type ValidatedCompleteBackupSet = Extract<Awaited<ReturnType<typeof validateCompleteBackupSet>>, { status: "valid" }>;
-export type CompleteRestorePreview = { status: "valid"; summary: CompleteBackupSummary } | { status: "invalid"; errors: string[] };
+export type CompleteRestoreSummary = CompleteBackupSummary & {
+  current: { progress: number; privateEntries: number; packs: number };
+};
+export type CompleteRestorePreview = { status: "valid"; summary: CompleteRestoreSummary } | { status: "invalid"; errors: string[] };
+
+export async function reviewCompleteRestore(storage: AppStorage, validation: ValidatedCompleteBackupSet) {
+  const inventory = await readLocalDataRecordInventory(storage);
+  const summary: CompleteRestoreSummary = {
+    ...summarizeCompleteRestore(validation),
+    current: {
+      progress: inventory.indexedDbRecords - inventory.installedPacks,
+      privateEntries: inventory.personal.totalItems,
+      packs: inventory.installedPacks
+    }
+  };
+  return { summary, revision: inventory.revision };
+}
 
 export interface CompleteRestoreMetadata {
   preferences?: CompleteBackupPreferences;

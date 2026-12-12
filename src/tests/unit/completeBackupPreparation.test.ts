@@ -18,6 +18,17 @@ vi.mock("@/lib/storage/indexedDbAppStorage", () => ({ createIndexedDbAppStorage:
 const exportedAt = "2026-09-22T12:00:00.000Z";
 
 describe("prepared complete backup bytes", () => {
+  it("never exports defaults after a preference read fails and allows retry without the scope", async () => {
+    const storage = new MemoryAppStorage();
+    const read = vi.spyOn(Storage.prototype, "getItem").mockReturnValueOnce("fr").mockImplementation(() => { throw new Error("unavailable"); });
+    try {
+      await expect(prepareCompleteBackup(() => storage, ["preferences"], new AbortController().signal)).rejects.toThrow("Deselect preferences");
+      const backup = await prepareCompleteBackup(() => storage, [], new AbortController().signal);
+      expect(backup.summary.preferencesIncluded).toBe(false);
+      expect(read).toHaveBeenCalledTimes(2);
+    } finally { read.mockRestore(); }
+  });
+
   it("reuses exact single-file bytes, scopes, filename, and summary without changing stored data", async () => {
     const storage = new MemoryAppStorage();
     await storage.put("market_sizing_attempts", {
@@ -170,7 +181,7 @@ class MockWorker extends EventTarget {
 }
 
 function emptyPrepared(): PreparedCompleteBackup {
-  return { files: [], summary: { fileBytes: 0, packCount: 0, preferencesIncluded: false, privateEntryCount: 0, progressRecordCount: 0, schemaVersion: 1 } };
+  return { files: [], summary: { fileBytes: 0, packCount: 0, packsIncluded: false, privateTextIncluded: false, preferencesIncluded: false, privateEntryCount: 0, progressRecordCount: 0, schemaVersion: 1 } };
 }
 
 function readBlob(blob: Blob): Promise<string> {
