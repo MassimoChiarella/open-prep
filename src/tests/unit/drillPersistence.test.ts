@@ -164,6 +164,15 @@ describe("drill persistence", () => {
     expect(buildDrillDraftKey(route, created.session.settings)).not.toBe(firstPoolKey);
   });
 
+  it("leaves a malformed legacy draft available for recovery without crashing a new drill", async () => {
+    const storage = new MemoryAppStorage();
+    const { questions, session } = createDrillSession({ settings: { questionCount: 1 }, seed: "malformed" });
+    const draft = { ...session, questions, questionIds: ["missing-id"], draftKey: "broken", updatedAt: session.startedAt };
+    storage.seedLegacy("drill_sessions", draft);
+    expect(await loadInProgressDrillSession(storage, "broken")).toBeUndefined();
+    expect(await storage.get("drill_sessions", session.id)).toEqual(draft);
+  });
+
   it("persists completed sessions and individual responses", async () => {
     const storage = new MemoryAppStorage();
     const completed = createCompletedSession();
@@ -313,6 +322,23 @@ describe("drill persistence", () => {
       "2027-01-07T23:30:00.000Z",
       "2027-01-07T23:30:00.000Z"
     ]);
+  });
+
+  it.each([true, false])("updates an opaque schedule by its owner and protects a different owner's key (correct %s)", async (correct) => {
+    const storage = new MemoryAppStorage();
+    const mistake = mistakeNotebookRecord();
+    const schedule = createRetryScheduleRecord(mistake);
+    const opaque = { ...schedule, id: "opaque-id" };
+    const other = { ...schedule, sourceId: "other-mistake" };
+    await storage.put("mistake_notebook", mistake);
+    await storage.put("retry_schedules", opaque);
+    await storage.put("retry_schedules", other);
+    const retry = createRetryCompletedSession(mistake, correct ? String(mistake.answer.value) : "0");
+    await persistCompletedDrillSession({ ...retry, storage });
+    expect(await storage.get("retry_schedules", other.id)).toEqual(other);
+    const reviewed = await storage.get("retry_schedules", opaque.id);
+    if (correct) expect(reviewed).toBeUndefined();
+    else expect(reviewed).toMatchObject({ attemptCount: 1, intervalDays: 3, sourceId: mistake.id });
   });
 
   it("updates the original notebook item after retrying a missed question", async () => {

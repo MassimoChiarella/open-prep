@@ -192,6 +192,7 @@ export async function validateCompleteBackupSet(
       }
       backups.splice(0, backups.length, ...parts.map((part) => normalizedParts.get(part)!));
     }
+    const scheduleOwners = new Set<string>();
     for (const storeName of appStoreNames) {
       const ids = new Set<string>();
       let recordsSinceYield = 0;
@@ -200,6 +201,10 @@ export async function validateCompleteBackupSet(
         for (const record of records) {
           if (ids.has(record.id)) throw new Error(`Backup parts contain duplicate records in "${storeName}".`);
           ids.add(record.id);
+          if (storeName === "retry_schedules" && "sourceId" in record) {
+            if (scheduleOwners.has(record.sourceId)) throw new Error("Backup parts contain duplicate retry schedule owners.");
+            scheduleOwners.add(record.sourceId);
+          }
           recordsSinceYield += 1;
           if (recordsSinceYield === 1_000) {
             recordsSinceYield = 0;

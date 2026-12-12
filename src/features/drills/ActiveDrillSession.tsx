@@ -56,6 +56,7 @@ import type {
   UserResponse
 } from "@/lib/domain";
 import { formatAnswerValue } from "@/lib/answerFormatting";
+import { sessionReferenceIssue } from "@/features/drills/sessionReferences";
 import { AppStorageConflictError, type AppStorage, type DrillSessionWriteToken } from "@/lib/storage/appStorageTypes";
 import { createIndexedDbAppStorage } from "@/lib/storage/indexedDbAppStorage";
 import { validateAnswer, type ValidationResult } from "@/lib/validation/validateAnswer";
@@ -723,7 +724,8 @@ export function ActiveDrillSession({
       storage = storageFactory();
       const id = copyLocal ? `session-${crypto.randomUUID()}` : session.id;
       const saved = await storage.getDrillSession(id);
-      if (!copyLocal && (saved.session === undefined || !saved.session.questions?.length)) {
+      if (!copyLocal && (saved.session === undefined || !saved.session.questions?.length ||
+        sessionReferenceIssue(saved.session, saved.session.questions) !== undefined)) {
         setConflictRecoveryFailed(true);
         return;
       }

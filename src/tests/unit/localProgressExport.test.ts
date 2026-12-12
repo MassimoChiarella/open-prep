@@ -15,6 +15,8 @@ import {
 } from "@/features/settings/localProgressExport";
 import { createUserSettingsRecord } from "@/features/settings/settingsPersistence";
 import { createDrillSettings } from "@/features/drills/drillSettings";
+import { createDrillSession } from "@/features/drills/sessionFactory";
+import { diagnoseLocalRecovery } from "@/features/settings/localRecordRecovery";
 import { loadBenchmarkResultPage } from "@/features/benchmarks/benchmarkPersistence";
 import {
   appDatabaseName,
@@ -24,6 +26,65 @@ import {
 import { MemoryAppStorage } from "@/tests/unit/memoryAppStorage";
 
 describe("local progress export schema", () => {
+  it("rejects a queue mismatch before replacement and identifies the draft in recovery", async () => {
+    const storage = new MemoryAppStorage();
+    const timestamp = "2026-12-12T00:00:00.000Z";
+    const imported = emptyProgressExport(timestamp);
+    const { questions, session } = createDrillSession({ seed: "draft", settings: { questionCount: 2 } });
+    const draft = { ...session, draftKey: "test", questions, updatedAt: timestamp };
+    imported.stores.drill_sessions.push(draft);
+    expect(validateLocalProgressImportPayload(imported).status).toBe("valid");
+    draft.questionIds = [questions[0].id, "missing-id"];
+    await storage.put("user_settings", createUserSettingsRecord(createDrillSettings(), timestamp));
+    await expect(replaceLocalProgressWithImport(storage, imported)).rejects.toThrow('Store "drill_sessions"');
+    expect(await storage.count("user_settings")).toBe(1);
+    expect(await storage.getGeneration()).toBe(0);
+    storage.seedLegacy("drill_sessions", draft);
+    expect(await diagnoseLocalRecovery(storage)).toEqual([expect.objectContaining({ recordId: session.id })]);
+    draft.questionIds = [questions[0].id, questions[0].id];
+    expect(validateLocalProgressImportPayload(imported).status).toBe("invalid");
+  });
+
+  it("protects reserved practice IDs and rejects ambiguous schedule owners", () => {
+    const timestamp = "2026-12-12T00:00:00.000Z";
+    const imported = emptyProgressExport(timestamp);
+    imported.privacyScope = "complete";
+    const story = {
+      id: "story", kind: "fit_story", competency: "leadership", title: "Test", situation: "Test",
+      task: "Test", action: "Test", result: "Test", reflection: "Test", updatedAt: timestamp
+    } as const;
+    imported.stores.practice_records.push(story);
+    expect(validateLocalProgressImportPayload(imported).status).toBe("valid");
+    for (const id of ["prep-profile", "full-case-draft:demo"]) {
+      imported.stores.practice_records = [{ ...story, id }];
+      expect(validateLocalProgressImportPayload(imported).status).toBe("invalid");
+    }
+    imported.stores.practice_records = [];
+    const schedule = {
+      id: "opaque", sourceId: "mistake", sourceType: "mistake_notebook", attemptCount: 0, intervalDays: 1,
+      createdAt: timestamp, updatedAt: timestamp, dueAt: timestamp
+    } as const;
+    imported.stores.retry_schedules.push(schedule);
+    expect(validateLocalProgressImportPayload(imported).status).toBe("valid");
+    imported.stores.retry_schedules.push({ ...schedule, id: "different-id" });
+    expect(validateLocalProgressImportPayload(imported).status).toBe("invalid");
+  });
+
+  it("accepts a skip only for blank, unsuccessful responses", () => {
+    const imported = emptyProgressExport("2026-12-12T00:00:00.000Z");
+    const response = {
+      id: "response", sessionId: "session", questionId: "question", skipped: true, isCorrect: false,
+      rawInput: "", submittedAt: imported.exportedAt, timeTakenSeconds: 0, errorTypes: []
+    };
+    imported.stores.responses.push(response);
+    expect(validateLocalProgressImportPayload(imported).status).toBe("valid");
+    response.isCorrect = true;
+    expect(validateLocalProgressImportPayload(imported).status).toBe("invalid");
+    response.isCorrect = false;
+    response.rawInput = "123";
+    expect(validateLocalProgressImportPayload(imported).status).toBe("invalid");
+  });
+
   it("defines a versioned export payload for progress stores", () => {
     const exported = emptyProgressExport("2026-06-02T00:00:00.000Z");
 

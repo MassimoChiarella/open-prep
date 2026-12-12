@@ -2,6 +2,8 @@ import { isPrivatePracticeRecord, preservePrivateData, privatePreservationStoreN
 import { publishLocalDataInvalidation } from "@/features/settings/localDataInvalidation";
 import { assertBackupCompatibleRecords, inspectStoredRecord, IncompatibleStoredRecordError, type StoredRecordIssue } from "@/features/settings/recordDiagnostics";
 import { isFullCaseDraftRecord } from "@/features/case-practice/simulation/fullCaseDraft";
+import { sessionReferenceIssue } from "@/features/drills/sessionReferences";
+import { isPrivateDraftKey } from "@/lib/storage/storageCoordination";
 import { isWellFormedUnicode } from "@/lib/validation/inputLimits";
 import { normalizeSnapshotTimestamps } from "@/lib/storage/storedTimestamps";
 import {
@@ -10,6 +12,7 @@ import {
   type AppStorage,
   type AppStoreValue,
   type ProgressStoreName,
+  type StoredDrillSession,
 } from "@/lib/storage/appStorageTypes";
 
 export const localProgressExportAppId = appDatabaseName;
@@ -286,6 +289,7 @@ function validateStores(stores: Record<string, unknown>, addError: (error: strin
     }
 
     const ids = new Set<string>();
+    const scheduleOwners = new Set<string>();
 
     records.forEach((record, index) => {
       if (!isRecord(record)) {
@@ -305,6 +309,9 @@ function validateStores(stores: Record<string, unknown>, addError: (error: strin
 
       if (!storeRecordValidators[storeName](record)) {
         addError(`Store "${storeName}" record ${index + 1} has invalid or missing fields.`);
+      } else if (storeName === "retry_schedules" && typeof record.sourceId === "string") {
+        if (scheduleOwners.has(record.sourceId)) addError(`Store "retry_schedules" record ${index + 1} has a duplicate mistake owner.`);
+        scheduleOwners.add(record.sourceId);
       }
     });
   }
@@ -346,6 +353,7 @@ export function assertValidProgressRecords(stores: LocalProgressExportStores): v
 }
 
 function isStoredDrillSession(value: Record<string, unknown>): boolean {
+  const session = value as unknown as StoredDrillSession;
   return (
     isNonEmptyString(value.id) &&
     isDateString(value.startedAt) &&
@@ -357,7 +365,9 @@ function isStoredDrillSession(value: Record<string, unknown>): boolean {
     optional(value.score, isSessionScore) &&
     optional(value.draftKey, isString) &&
     optional(value.questions, (questions) => isArrayOf(questions, isQuestion)) &&
-    isDateString(value.updatedAt)
+    isDateString(value.updatedAt) &&
+    (value.draftKey === undefined || (Array.isArray(value.questions) && value.questions.length > 0)) &&
+    sessionReferenceIssue(session, session.questions) === undefined
   );
 }
 
@@ -379,6 +389,7 @@ function isUserResponse(value: unknown): boolean {
     optional(value.selectedUnit, (unit) => isOneOf(unit, unitTypes)) &&
     optional(value.interviewMath, isInterviewMathResponse) &&
     typeof value.isCorrect === "boolean" &&
+    (value.skipped === undefined || (value.skipped === true && value.rawInput === "" && !value.isCorrect)) &&
     isArrayOf(value.errorTypes, (errorType) => isOneOf(errorType, errorTypes)) &&
     isNonNegativeFiniteNumber(value.timeTakenSeconds) &&
     isDateString(value.submittedAt)
@@ -509,6 +520,7 @@ function isPracticeRecord(value: Record<string, unknown>): boolean {
   }
 
   if (value.kind === "full_case_draft") return isFullCaseDraftRecord(value);
+  if (isPrivateDraftKey(value.id) || (value.id === "prep-profile" && value.kind !== "prep_profile")) return false;
 
   if (value.kind === "attempt") {
     return isOneOf(value.module, practiceModules) && isNonEmptyString(value.itemId) &&

@@ -4,6 +4,7 @@ import type { BenchmarkId } from "@/features/benchmarks/benchmarkTypes";
 import { normalizeTimingAccommodation } from "@/features/timing/timingAccommodation";
 import { assertSessionToken } from "@/lib/storage/storageCoordination";
 import { storedResponseId } from "@/features/drills/responseIdentity";
+import { sessionReferenceIssue } from "@/features/drills/sessionReferences";
 import type { DrillSession, DrillSettings, Question } from "@/lib/domain";
 import type {
   AppStorage,
@@ -61,6 +62,8 @@ export async function loadInProgressDrillSession(
   const current = await storage.getDrillSession(candidate.id);
   if (current.session === undefined || current.session.score !== undefined || current.session.draftKey !== draftKey || !current.session.questions?.length) return undefined;
   const draft = current.session as StoredDrillSession & { questions: Question[] };
+  // Leave malformed historical drafts intact for the individual-record recovery tools.
+  if (sessionReferenceIssue(draft, draft.questions) !== undefined) return undefined;
 
   return {
     token: current.token,
@@ -108,7 +111,8 @@ export async function persistInProgressDrillSession(
 }
 
 export async function persistCompletedDrillSession(options: PersistCompletedDrillSessionOptions): Promise<DrillSessionWriteToken> {
-  assertCompletedSessionReferences(options.session, options.questions);
+  const issue = sessionReferenceIssue(options.session, options.questions);
+  if (issue !== undefined) throw new Error(`Completed drill session ${issue} are inconsistent.`);
 
   const persistedAt = options.updatedAt ?? options.session.endedAt ?? new Date().toISOString();
   const storedSession = createStoredDrillSession(options.session, options.questions, persistedAt);
@@ -135,14 +139,16 @@ export async function persistCompletedDrillSession(options: PersistCompletedDril
   ];
   const benchmark = options.benchmarkId === undefined ? undefined : createBenchmarkResult({ benchmarkId: options.benchmarkId, session: options.session });
   const expected = options.expectedToken ?? { generation: await options.storage.getGeneration(), revision: 0, exists: false };
-  return options.storage.atomic({
+  const reviewedIds = new Set(reviews.map((review) => review.mistakeId));
+  const scheduleKeys = [...reviewedIds, ...mistakeRecords.map((mistake) => mistake.id)].map(buildRetryScheduleId);
+  const persist = (readLegacySchedules: boolean) => options.storage.atomic<DrillSessionWriteToken | undefined>({
     stores: ["drill_sessions", "responses", "mistake_notebook", "retry_schedules", "benchmark_results"],
     expectedGeneration: expected.generation,
     reads: {
       drill_sessions: [options.session.id],
       responses: storedResponses.map((response) => response.id),
       mistake_notebook: [...new Set([...reviews.map((review) => review.mistakeId), ...mistakeRecords.map((mistake) => mistake.id)])],
-      retry_schedules: [...new Set([...reviews.map((review) => buildRetryScheduleId(review.mistakeId)), ...mistakeRecords.map((mistake) => buildRetryScheduleId(mistake.id))])],
+      retry_schedules: readLegacySchedules ? "all" : scheduleKeys,
       benchmark_results: benchmark === undefined ? [] : [benchmark.id]
     }
   }, (view) => {
@@ -176,10 +182,26 @@ export async function persistCompletedDrillSession(options: PersistCompletedDril
         throw new AppStorageConflictError("session");
       }
     }
+    const byMistake = new Map<string, RetryScheduleRecord>();
+    if (readLegacySchedules) {
+      for (const schedule of view.getAll("retry_schedules")) {
+        if (schedule.sourceType !== "mistake_notebook" || !reviewedIds.has(schedule.sourceId)) continue;
+        if (byMistake.has(schedule.sourceId)) throw new AppStorageConflictError("session");
+        byMistake.set(schedule.sourceId, schedule);
+      }
+    } else {
+      for (const id of reviewedIds) {
+        const schedule = view.get("retry_schedules", buildRetryScheduleId(id));
+        // Opaque legacy IDs need an ownership lookup. Write nothing until the entire
+        // decision can run again with those rows and a freshly checked session token.
+        if (schedule?.sourceType !== "mistake_notebook" || schedule.sourceId !== id) return { operations: [], result: undefined };
+        byMistake.set(id, schedule);
+      }
+    }
     const reviewRecords = reviews.map((review) => ({
       ...review,
       mistake: view.get("mistake_notebook", review.mistakeId),
-      schedule: view.get("retry_schedules", buildRetryScheduleId(review.mistakeId))
+      schedule: byMistake.get(review.mistakeId)
     }));
     const operations: AppStorageMutation[] = [
     { storeName: "drill_sessions", type: "put", value: storedSession },
@@ -236,6 +258,9 @@ export async function persistCompletedDrillSession(options: PersistCompletedDril
 
     return { operations, result: { ...actual, exists: true, revision: actual.revision + 1 } };
   });
+  const saved = await persist(false) ?? await persist(true);
+  if (saved === undefined) throw new AppStorageConflictError("session");
+  return saved;
 }
 
 function sameCompletedSession(first: StoredDrillSession, second: StoredDrillSession): boolean {
@@ -492,29 +517,6 @@ function createReviewedRetrySchedule(
     lastReviewedAt: reviewedAt,
     updatedAt: reviewedAt
   };
-}
-
-function assertCompletedSessionReferences(session: DrillSession, questions: readonly Question[]): void {
-  const questionIds = new Set(questions.map((question) => question.id));
-  const sessionQuestionIds = new Set(session.questionIds);
-
-  if (
-    questionIds.size !== questions.length ||
-    sessionQuestionIds.size !== questionIds.size ||
-    session.questionIds.length !== questions.length ||
-    session.questionIds.some((questionId) => !questionIds.has(questionId))
-  ) {
-    throw new Error("Completed drill session questions are inconsistent.");
-  }
-
-  const responseQuestionIds = new Set<string>();
-
-  for (const response of session.responses) {
-    if (!questionIds.has(response.questionId) || responseQuestionIds.has(response.questionId)) {
-      throw new Error("Completed drill session responses are inconsistent.");
-    }
-    responseQuestionIds.add(response.questionId);
-  }
 }
 
 function addDays(value: string, days: number): string {
