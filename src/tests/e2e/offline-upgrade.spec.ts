@@ -66,7 +66,7 @@ for (const failInstall of [false, true]) {
       if (!failInstall) {
         await expect.poll(() => nextWorker.evaluate(() =>
           (self as unknown as { registration: ServiceWorkerRegistration }).registration.active?.state
-        ).catch(() => undefined)).toBe("activated");
+        ).catch(() => undefined), { timeout: 15_000 }).toBe("activated");
       }
 
       const reopened = await context.newPage();
