@@ -170,7 +170,14 @@ export function generateSimilarQuestionFromTemplates(
   const excludedIds = new Set(excluded.map((question) => question.id));
 
   for (let attempt = 0; attempt < 25; attempt += 1) {
-    const candidate = generateQuestionsFromTemplates(eligibleTemplates, variantSettings, `${seed}:${attempt}`)[0];
+    let candidate: Question;
+    try {
+      candidate = generateQuestionsFromTemplates(eligibleTemplates, variantSettings, `${seed}:${attempt}`)[0];
+    } catch {
+      // A sampled pack formula can fail for a particular draw. This optional
+      // action must never interrupt the feedback for a recorded answer.
+      continue;
+    }
 
     if (!excludedIds.has(candidate.id) && excluded.every((question) => hasDifferentQuestionContent(question, candidate))) {
       return candidate;

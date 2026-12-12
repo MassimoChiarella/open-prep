@@ -12,6 +12,26 @@ import { createSeededRandom } from "@/lib/random/seededRandom";
 import { validateAnswer } from "@/lib/validation/validateAnswer";
 
 describe("question generation", () => {
+  it("skips invalid optional draws and omits exhausted variants without hiding the scored question", () => {
+    const template: QuestionTemplate = {
+      ...starterQuestionTemplates[0], id: "question-pack:example-generated-retail:retail_revenue_generated_001",
+      category: "business_math", tags: ["revenue", "multiplication"],
+      variables: { price: { type: "integer", min: 20, max: 55 }, cost: { type: "integer", min: 30, max: 43 } },
+      promptTemplate: "Price {price} and cost {cost}. What volume covers fixed costs?",
+      formula: { expression: "10000 / (price - cost)" }, explanationTemplate: { steps: ["{answer}"] }
+    };
+    const settings = drillSettings({ categories: ["business_math"], difficulty: "beginner", questionCount: 1 });
+    const [source] = generateQuestionsFromTemplates([template], settings, "recorded");
+    const seed = 'drill-pool-1v2dcq-20261212T120000000Z:similar:question-pack:example-generated-retail:retail_revenue_generated_001:v2:[["cost",32],["price",43]]:1';
+    expect(() => generateQuestionsFromTemplates([template], settings, `${seed}:0`)).toThrow("divide by zero");
+    const next = generateSimilarQuestionFromTemplates([template], source, settings, seed);
+    expect(next).toBeDefined();
+    expect(next?.id).not.toBe(source.id);
+    expect(generateSimilarQuestionFromTemplates([template], source, settings, seed)).toEqual(next);
+    const invalid = { ...template, formula: { expression: "10000 / (price - price)" } };
+    expect(generateSimilarQuestionFromTemplates([invalid], source, settings, seed)).toBeUndefined();
+  });
+
   it("retains distinct templates whose legacy variant IDs collided", () => {
     const templates: QuestionTemplate[] = [
       { ...starterQuestionTemplates[0], id: "a-x-1", variables: { y: { type: "integer", values: [2] } },
