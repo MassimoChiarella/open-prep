@@ -34,7 +34,7 @@ jobs:
       - name: Validate tag and version contract
         run: npm run version:check
 
-      - name: Audit production dependencies
+      - name: Audit dependencies including development tools
         run: npm audit --audit-level=high
 
       - name: Install lockfile-matched browsers
