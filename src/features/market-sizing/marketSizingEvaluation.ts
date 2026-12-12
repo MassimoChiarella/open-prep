@@ -2,7 +2,8 @@ import type { MarketSizingInputStep, MarketSizingTemplate } from "@/features/mar
 import { evaluateFormulaExpression } from "@/lib/math/formulaEvaluator";
 import { parseAnswer } from "@/lib/parser/parseAnswer";
 import { maxNumericInputLength, numericInputLimitMessage } from "@/lib/validation/inputLimits";
-import { validateAnswer, type ValidationResult } from "@/lib/validation/validateAnswer";
+import { isWithinTolerance, validateAnswer, type ValidationResult } from "@/lib/validation/validateAnswer";
+import type { RoundingRule } from "@/lib/domain";
 
 export type MarketSizingStepRawValue = boolean | string | undefined;
 export type MarketSizingStepValueMap = Record<string, MarketSizingStepRawValue>;
@@ -104,6 +105,17 @@ export function evaluateMarketSizingAssumptions(
   );
 }
 
+export function marketSizingRoundingRule(template: MarketSizingTemplate, value?: number): RoundingRule {
+  const { roundingRule, tolerance } = template.finalFormula;
+  if (roundingRule === "exact" || value === undefined) return "exact";
+  const step = { nearest_0_1: 0.1, nearest_whole: 1, nearest_1k: 1_000, nearest_1m: 1_000_000 }[roundingRule];
+  const scale = template.outputUnit === "percentage" ? 100 : 1;
+  const rounded = Math.round(value * scale / step) * step / scale;
+  // Imported formulas and out-of-range assumptions can make the suggested
+  // rounding exceed tolerance. Never widen the authored grading policy.
+  return isWithinTolerance(rounded, value, tolerance) ? roundingRule : "exact";
+}
+
 export function evaluateMarketSizingFinalAnswer(
   template: MarketSizingTemplate,
   calculatedValue: number | undefined,
@@ -140,6 +152,21 @@ export function evaluateMarketSizingFinalAnswer(
       message: validation.feedbackMessage,
       status: "invalid",
       validation
+    };
+  }
+
+  if (validation.unitStatus === "omitted") {
+    const message = validation.numericMatch ? "Final answer unit is missing or incorrect." : "Check both the number and the unit.";
+    return {
+      message,
+      normalizedValue: validation.normalizedUserValue,
+      status: "mismatch",
+      validation: {
+        ...validation,
+        isCorrect: false,
+        feedbackMessage: message,
+        errorTypes: ["unit_error", ...validation.errorTypes.filter((type) => type !== "none")]
+      }
     };
   }
 

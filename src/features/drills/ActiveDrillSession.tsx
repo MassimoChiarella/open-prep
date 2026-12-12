@@ -51,11 +51,11 @@ import type {
   InterviewMathSpec,
   Question,
   QuestionTemplate,
-  RoundingRule,
   UnitType,
   UserResponse
 } from "@/lib/domain";
 import { formatAnswerValue } from "@/lib/answerFormatting";
+import { formatRoundingRule } from "@/lib/rounding";
 import { sessionReferenceIssue } from "@/features/drills/sessionReferences";
 import { AppStorageConflictError, type AppStorage, type DrillSessionWriteToken } from "@/lib/storage/appStorageTypes";
 import { createIndexedDbAppStorage } from "@/lib/storage/indexedDbAppStorage";
@@ -99,14 +99,6 @@ const expectedUnitLabels: Partial<Record<UnitType, string>> = {
   m: "Millions (M)",
   none: "No unit",
   percentage: "Percentage (%)"
-};
-
-const roundingRuleLabels: Record<RoundingRule, string> = {
-  exact: "Exact",
-  nearest_0_1: "Nearest 0.1",
-  nearest_1k: "Nearest 1K",
-  nearest_1m: "Nearest 1M",
-  nearest_whole: "Nearest whole number"
 };
 
 function resumeSession(draft: DrillSession, questions: Question[]): DrillSession {
@@ -1790,12 +1782,6 @@ function formatExpectedUnit(unit: UnitType | undefined): string {
   const value = unit ?? "none";
 
   return expectedUnitLabels[value] ?? unitPreferenceOptions.find((option) => option.value === value)?.label ?? formatUnit(value);
-}
-
-function formatRoundingRule(rule: RoundingRule, unit: UnitType | undefined): string {
-  return rule === "nearest_0_1" && (unit === "percentage" || unit === "percentage_points")
-    ? "Nearest 0.1 percentage point"
-    : roundingRuleLabels[rule];
 }
 
 function formatUnit(unit: UnitType): string {

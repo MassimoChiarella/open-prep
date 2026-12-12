@@ -192,7 +192,7 @@ export const marketSizingTemplates = [
     finalFormula: {
       expression: "annualPassengerTrips * bagAttachRate * bagsPerChecker * feePerBag",
       outputVariable: "annualBagFeeRevenue",
-      roundingRule: "nearest_1m",
+      roundingRule: "nearest_1k",
       tolerance: { type: "percentage", value: 0.03 }
     },
     outputUnit: "currency",
@@ -249,7 +249,7 @@ export const marketSizingTemplates = [
     finalFormula: {
       expression: "adultPopulation * therapyUserRate * sessionsPerPatient * pricePerSession",
       outputVariable: "annualPhysiotherapyMarket",
-      roundingRule: "nearest_1m",
+      roundingRule: "nearest_1k",
       tolerance: { type: "percentage", value: 0.03 }
     },
     outputUnit: "currency",
@@ -315,7 +315,7 @@ export const marketSizingTemplates = [
     finalFormula: {
       expression: "households * petOwnershipRate * petsPerPetHousehold * insuranceTakeupRate * annualPremium",
       outputVariable: "annualPremiumMarket",
-      roundingRule: "nearest_1m",
+      roundingRule: "nearest_1k",
       tolerance: { type: "percentage", value: 0.03 }
     },
     outputUnit: "currency",
@@ -373,7 +373,7 @@ export const marketSizingTemplates = [
     finalFormula: {
       expression: "households * broadbandPenetration * fiberShare * monthlySubscriptionPrice * monthsPerYear",
       outputVariable: "annualFiberRevenue",
-      roundingRule: "nearest_1m",
+      roundingRule: "nearest_1k",
       tolerance: { type: "percentage", value: 0.03 }
     },
     outputUnit: "currency",
@@ -430,7 +430,7 @@ export const marketSizingTemplates = [
     finalFormula: {
       expression: "studentPopulation * annualPurchaseRate * bottlesPerBuyer * averageBottlePrice",
       outputVariable: "annualBottleMarket",
-      roundingRule: "nearest_1m",
+      roundingRule: "nearest_1k",
       tolerance: { type: "percentage", value: 0.03 }
     },
     outputUnit: "currency",
@@ -478,7 +478,7 @@ export const marketSizingTemplates = [
     finalFormula: {
       expression: "adultPopulation * mobileBankingRate * paymentsPerUserMonth",
       outputVariable: "monthlyPaymentTransactions",
-      roundingRule: "nearest_1m",
+      roundingRule: "nearest_1k",
       tolerance: { type: "percentage", value: 0.03 }
     },
     outputUnit: "units",
@@ -535,7 +535,7 @@ export const marketSizingTemplates = [
     finalFormula: {
       expression: "warehouseCount * forkliftsPerWarehouse * serviceEventsPerForklift * pricePerServiceEvent",
       outputVariable: "annualMaintenanceMarket",
-      roundingRule: "nearest_1m",
+      roundingRule: "nearest_1k",
       tolerance: { type: "percentage", value: 0.03 }
     },
     outputUnit: "currency",
@@ -651,7 +651,7 @@ export const marketSizingTemplates = [
     finalFormula: {
       expression: "households * fitnessParticipationRate * annualEquipmentBuyerRate * averageEquipmentSpend",
       outputVariable: "annualFitnessEquipmentSpend",
-      roundingRule: "nearest_1m",
+      roundingRule: "nearest_1k",
       tolerance: { type: "percentage", value: 0.03 }
     },
     outputUnit: "currency",
@@ -710,7 +710,7 @@ export const marketSizingTemplates = [
       expression:
         "adultPopulation * eligibleNeedRate * subscriptionAdoptionRate * monthlyProgramPrice * monthsPerYear",
       outputVariable: "annualDigitalTherapyMarket",
-      roundingRule: "nearest_1m",
+      roundingRule: "nearest_1k",
       tolerance: { type: "percentage", value: 0.03 }
     },
     outputUnit: "currency",
@@ -769,7 +769,7 @@ export const marketSizingTemplates = [
       expression:
         "orderingHouseholds * packagesPerHouseholdMonth * lockerPickupRate * feePerPickup * monthsPerYear",
       outputVariable: "annualLockerFeeRevenue",
-      roundingRule: "nearest_1m",
+      roundingRule: "nearest_1k",
       tolerance: { type: "percentage", value: 0.03 }
     },
     outputUnit: "currency",
@@ -827,7 +827,7 @@ export const marketSizingTemplates = [
       expression:
         "midSizedCompanies * trainingAdoptionRate * employeesPerCompany * annualPricePerEmployee",
       outputVariable: "annualTrainingSaasMarket",
-      roundingRule: "nearest_1m",
+      roundingRule: "nearest_1k",
       tolerance: { type: "percentage", value: 0.03 }
     },
     outputUnit: "currency",
@@ -875,7 +875,7 @@ export const marketSizingTemplates = [
     finalFormula: {
       expression: "atmCount * serviceVisitsPerAtm * averageServiceVisitPrice",
       outputVariable: "annualAtmMaintenanceMarket",
-      roundingRule: "nearest_1m",
+      roundingRule: "nearest_1k",
       tolerance: { type: "percentage", value: 0.03 }
     },
     outputUnit: "currency",

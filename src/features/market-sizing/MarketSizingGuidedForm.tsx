@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { EmptyState } from "@/components/EmptyState";
 import { LocalSaveNotice } from "@/components/LocalSaveNotice";
 import { PageHeader } from "@/components/PageHeader";
-import { evaluateMarketSizingDraft } from "@/features/market-sizing/marketSizingEvaluation";
+import { evaluateMarketSizingDraft, marketSizingRoundingRule } from "@/features/market-sizing/marketSizingEvaluation";
 import type {
   MarketSizingAssumptionEvaluation,
   MarketSizingEvaluation
@@ -20,6 +20,7 @@ import type { MarketSizingInputStep, MarketSizingTemplate } from "@/features/mar
 import { useI18n } from "@/features/i18n/I18nProvider";
 import type { UnitType } from "@/lib/domain";
 import { formatLabel } from "@/lib/format";
+import { formatRoundingRule } from "@/lib/rounding";
 import { createIndexedDbAppStorage } from "@/lib/storage/indexedDbAppStorage";
 import type { AppStorage } from "@/lib/storage/appStorageTypes";
 import { maxStoredStringLength } from "@/lib/validation/inputLimits";
@@ -368,8 +369,8 @@ export function MarketSizingGuidedForm({
                 <NumericAnswerInput
                   aria-describedby={
                     evaluation?.finalAnswer.status === "invalid" || evaluation?.finalAnswer.status === "missing"
-                      ? "market-sizing-final-answer-status"
-                      : undefined
+                      ? "market-sizing-rounding market-sizing-final-answer-status"
+                      : "market-sizing-rounding"
                   }
                   className="h-11 w-full min-w-0 rounded-md border border-ink/50 bg-white px-3 text-base text-ink outline-none transition placeholder:text-ink/65 focus:border-teal"
                   inputMode="decimal"
@@ -383,6 +384,11 @@ export function MarketSizingGuidedForm({
                   value={draft.finalAnswer}
                 />
               </label>
+              <p className="text-sm text-ink/80" id="market-sizing-rounding">
+                {t("Rounding")}: {t(formatRoundingRule(
+                  marketSizingRoundingRule(selectedTemplate, evaluation?.calculatedValue), selectedTemplate.outputUnit
+                ))}
+              </p>
               {evaluation !== undefined ? <FinalAnswerStatus evaluation={evaluation} /> : null}
               <StageActions
                 backLabel={t("Back to Calculation")}
@@ -1100,15 +1106,10 @@ function formatRangeValue(
   formatPercent: ReturnType<typeof useI18n>["formatPercent"],
   t: ReturnType<typeof useI18n>["t"]
 ): string {
-  if (unit === "percentage") {
-    return formatPercent(value, { maximumFractionDigits: 1 });
-  }
-
-  if (unit === "currency") {
-    return `$${formatNumber(value, { maximumFractionDigits: 2 })}`;
-  }
-
-  return `${formatNumber(value, { maximumFractionDigits: 2 })}${unit === undefined ? "" : ` ${t(formatUnit(unit))}`}`;
+  const precision = { maximumSignificantDigits: 15 };
+  if (unit === "percentage") return formatPercent(value, precision);
+  if (unit === "currency") return `$${formatNumber(value, precision)}`;
+  return `${formatNumber(value, precision)}${unit === undefined ? "" : ` ${t(formatUnit(unit))}`}`;
 }
 
 function formatCalculatedValue(

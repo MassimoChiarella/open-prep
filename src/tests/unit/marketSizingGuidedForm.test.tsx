@@ -14,6 +14,18 @@ afterEach(() => {
 });
 
 describe("MarketSizingGuidedForm", () => {
+  it("shows the entered precision near a range boundary and the applicable rounding before submission", () => {
+    render(<MarketSizingGuidedForm templates={marketSizingTemplates} />);
+    completeCoffeeAssumptions();
+    fireEvent.change(screen.getByLabelText("Percent who buy prepared coffee"), { target: { value: "34.99%" } });
+    const range = screen.getByTestId("market-sizing-range-coffee_drinker_rate");
+    expect(range).toHaveTextContent("Entered: 34.99%");
+    expect(range).toHaveTextContent("Outside range.");
+    fireEvent.click(screen.getByRole("button", { name: "Continue to Calculation" }));
+    fireEvent.click(screen.getByRole("button", { name: "Continue to Final Answer" }));
+    expect(screen.getByLabelText("Final answer (Currency)")).toHaveAccessibleDescription(/Rounding: Nearest 1M/);
+  });
+
   it("preserves all review work when discarding a draft is cancelled, then permits a confirmed switch", () => {
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
     render(<MarketSizingGuidedForm templates={marketSizingTemplates} />);
@@ -292,7 +304,7 @@ describe("MarketSizingGuidedForm", () => {
     const answerInput = screen.getByLabelText("Final answer (Currency)");
     fireEvent.change(answerInput, { target: { value: "not a number" } });
 
-    expect(answerInput).toHaveAttribute("aria-describedby", "market-sizing-final-answer-status");
+    expect(answerInput).toHaveAttribute("aria-describedby", "market-sizing-rounding market-sizing-final-answer-status");
     expect(screen.getByTestId("market-sizing-final-answer-status")).toHaveTextContent("Enter a valid number.");
     expect(screen.getByRole("button", { name: "Submit Answer" })).toBeDisabled();
   });

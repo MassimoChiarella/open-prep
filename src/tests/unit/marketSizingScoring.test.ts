@@ -125,6 +125,10 @@ describe("market sizing scoring", () => {
     });
 
     expect(bareEvaluation.finalAnswer.validation?.unitStatus).toBe("omitted");
+    expect(bareEvaluation.finalAnswer.status).toBe("mismatch");
+    expect(bareEvaluation.finalAnswer.message).toContain("unit is missing");
+    expect(bare.errorTypes).toEqual(["unit_error"]);
+    expect(bare.totalScore).toBe(90);
     expect(pointsFor(bare, "math")).toBe(25);
     expect(pointsFor(bare, "units")).toBe(0);
     expect(explicitEvaluation.finalAnswer.validation?.unitStatus).toBe("compatible");

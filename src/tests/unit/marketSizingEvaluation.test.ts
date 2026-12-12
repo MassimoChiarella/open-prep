@@ -5,12 +5,39 @@ import {
   evaluateMarketSizingDraft,
   evaluateMarketSizingFinalAnswer,
   evaluateMarketSizingAssumptions,
+  marketSizingRoundingRule,
 } from "@/features/market-sizing/marketSizingEvaluation";
 import type { MarketSizingInputStep } from "@/features/market-sizing/marketSizingTypes";
 
 const coffeeTemplate = marketSizingTemplates[0];
 
 describe("market sizing evaluation", () => {
+  it.each([0, 0.5, 1])("accepts the declared rounding for every built-in template at range fraction %s", (fraction) => {
+    for (const template of marketSizingTemplates) {
+      const stepValues = Object.fromEntries(template.inputSteps.map((step: MarketSizingInputStep) => {
+        if (step.assumptionRange === undefined) return [step.id, true];
+        const { min, max } = step.assumptionRange;
+        const value = min + (max - min) * fraction;
+        return [step.id, String(step.inputKind === "integer" ? Math.round(value) : value)];
+      }));
+      const evaluation = evaluateMarketSizingDraft({ template, stepValues });
+      expect(evaluation.rangeSummary.outOfRange, template.id).toBe(0);
+      const value = evaluation.calculatedValue!;
+      const rule = marketSizingRoundingRule(template, value);
+      expect(rule, template.id).toBe(template.finalFormula.roundingRule);
+      const step = rule === "nearest_1m" ? 1_000_000 : 1_000;
+      const rounded = Math.round(value / step) * step;
+      const answer = template.outputUnit === "currency" ? `$${rounded}` : `${rounded} units`;
+      expect(evaluateMarketSizingFinalAnswer(template, value, answer).status, template.id).toBe("match");
+    }
+  });
+
+  it("switches to exact guidance when the authored rounding would fail tolerance", () => {
+    expect(marketSizingRoundingRule(coffeeTemplate, 500_000)).toBe("exact");
+    expect(evaluateMarketSizingFinalAnswer(coffeeTemplate, 500_000, "$1M").status).toBe("mismatch");
+    expect(evaluateMarketSizingFinalAnswer(coffeeTemplate, 500_000, "$500K").status).toBe("match");
+  });
+
   it("retains each text field's entry locale while keeping number-input values canonical", () => {
     const stepValues = {
       ...coffeeStepValues(), coffee_drinker_rate: "0,6", price_per_cup: "4,00 €", cups_per_day: "1.5"

@@ -100,7 +100,7 @@ function normalizedValueCandidates(
   return Array.from(new Set(candidates));
 }
 
-function isWithinTolerance(userValue: number, correctValue: number, tolerance?: ToleranceSpec): boolean {
+export function isWithinTolerance(userValue: number, correctValue: number, tolerance?: ToleranceSpec): boolean {
   if (!tolerance) {
     return isWithinDelta(userValue, correctValue, 0);
   }
