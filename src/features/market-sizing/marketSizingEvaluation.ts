@@ -3,7 +3,7 @@ import { evaluateFormulaExpression } from "@/lib/math/formulaEvaluator";
 import { parseAnswer } from "@/lib/parser/parseAnswer";
 import { maxNumericInputLength, numericInputLimitMessage } from "@/lib/validation/inputLimits";
 import { isWithinTolerance, validateAnswer, type ValidationResult } from "@/lib/validation/validateAnswer";
-import type { RoundingRule } from "@/lib/domain";
+import type { RoundingRule, UnitType } from "@/lib/domain";
 
 export type MarketSizingStepRawValue = boolean | string | undefined;
 export type MarketSizingStepValueMap = Record<string, MarketSizingStepRawValue>;
@@ -116,6 +116,31 @@ export function marketSizingRoundingRule(template: MarketSizingTemplate, value?:
   return isWithinTolerance(rounded, value, tolerance) ? roundingRule : "exact";
 }
 
+// Keep the localized labels copyable without importing every language bundle.
+// Convert only an explicit suffix. The validator still checks the typed unit.
+const unitAliases: Partial<Record<UnitType, string[]>> = {
+  units: ["unidades", "unités", "einheiten", "单位", "單位", "単位", "الوحدات", "इकाइयाँ"],
+  customers: ["clientes", "clients", "kunden", "客户", "客戶", "顧客", "العملاء", "ग्राहक"],
+  users: ["people", "personas"],
+  years: ["años", "années", "jahre", "anos", "年", "سنوات", "वर्ष"],
+  months: ["meses", "mois", "monate", "月", "か月", "أشهر", "महीने"],
+  days: ["días", "jours", "tage", "dias", "天", "日", "أيام", "दिन"],
+  stores: ["tiendas", "magasins", "filialen", "lojas", "门店", "門市", "店舗", "متاجر", "स्टोर"],
+  k: ["tsd.", "千", "ألف", "हज़ार"],
+  m: ["mio.", "百万", "百萬", "مليون", "मिलियन"],
+  b: ["md", "mrd.", "十亿", "十億", "مليار", "अरब"]
+};
+const canonicalUnits = new Map(Object.entries(unitAliases).flatMap(([unit, aliases]) =>
+  aliases.map((alias) => [alias, unit] as const)
+));
+
+function normalizeMarketSizingUnit(rawInput: string): string {
+  return rawInput.trim().replace(/\s+(\S+)$/u, (suffix: string, label: string) => {
+    const unit = canonicalUnits.get(label.toLowerCase());
+    return unit === undefined ? suffix : ` ${unit}`;
+  });
+}
+
 export function evaluateMarketSizingFinalAnswer(
   template: MarketSizingTemplate,
   calculatedValue: number | undefined,
@@ -140,7 +165,7 @@ export function evaluateMarketSizingFinalAnswer(
     };
   }
 
-  const validation = validateAnswer(rawInput, {
+  const validation = validateAnswer(normalizeMarketSizingUnit(rawInput), {
     value: calculatedValue,
     unit: template.outputUnit,
     tolerance: template.finalFormula.tolerance,

@@ -1130,7 +1130,8 @@ function formatCalculatedValue(
     return formatPercent(value, { maximumFractionDigits: 1 });
   }
 
-  return `${formatNumber(value, { maximumFractionDigits: 2 })} ${t(formatUnit(unit))}`;
+  const formatted = formatNumber(value, { maximumFractionDigits: 2 });
+  return unit === "none" ? formatted : `${formatted} ${t(formatUnit(unit))}`;
 }
 
 function formatUnit(value: UnitType): string {

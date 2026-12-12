@@ -1,12 +1,41 @@
 import { describe, expect, it } from "vitest";
 
 import { marketSizingTemplates } from "@/data/marketSizing/marketSizingTemplates";
-import { evaluateMarketSizingDraft } from "@/features/market-sizing/marketSizingEvaluation";
+import { locales, type Messages } from "@/features/i18n/i18n";
+import { evaluateMarketSizingDraft, evaluateMarketSizingFinalAnswer } from "@/features/market-sizing/marketSizingEvaluation";
 import { scoreMarketSizingAttempt } from "@/features/market-sizing/marketSizingScoring";
+import type { UnitType } from "@/lib/domain";
 
 const coffeeTemplate = marketSizingTemplates[0];
 
 describe("market sizing scoring", () => {
+  it.each(locales)("grades the displayed unit in %s and still penalizes missing or incompatible units", async (locale) => {
+    const messages: Messages = (await import(`../../features/i18n/locales/${locale}.ts`)).default;
+    const template = marketSizingTemplates.find((item) => item.id === "market_mobile_payments_008")!;
+    const stepValues = {
+      adult_population: "10000000", mobile_banking_rate: "50%", payments_per_user_month: "4", sense_check: true
+    };
+    const number = new Intl.NumberFormat(locale).format(20_000_000);
+    for (const [label, expected] of [["Units", 10], ["Customers", 0], ["", 0]] as const) {
+      const finalAnswer = `${number} ${messages[label] ?? label}`.trim();
+      const evaluation = evaluateMarketSizingDraft({
+        template, stepValues, finalAnswer, locale: "en", finalAnswerLocale: locale
+      });
+      const score = scoreMarketSizingAttempt({ template, stepValues, evaluation, interpretationId: "plausible" });
+      expect(evaluation.finalAnswer.status, finalAnswer).toBe(expected ? "match" : "mismatch");
+      expect(pointsFor(score, "units")).toBe(expected);
+      expect(pointsFor(score, "math")).toBe(25);
+      expect(score.errorTypes).toEqual(expected ? ["none"] : ["unit_error"]);
+    }
+    for (const [outputUnit, label] of [
+      ["customers", "Customers"], ["users", "People"], ["years", "Years"], ["months", "Months"], ["days", "Days"],
+      ["stores", "Stores"], ["percentage_points", "Percentage Points"], ["k", "K"], ["m", "M"], ["b", "B"]
+    ] satisfies [UnitType, string][]) {
+      const displayed = `5 ${messages[label] ?? label}`;
+      expect(evaluateMarketSizingFinalAnswer({ ...template, outputUnit }, 5, displayed, locale).status, displayed).toBe("match");
+    }
+  });
+
   it("withholds calculation credit and flags setup errors for incompatible assumption units", () => {
     const stepValues = { ...validCoffeeStepValues(), coffee_drinker_rate: "$0.6", price_per_cup: "400%" };
     const evaluation = evaluateMarketSizingDraft({ template: coffeeTemplate, stepValues, finalAnswer: "$2.628B" });

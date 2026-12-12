@@ -294,6 +294,19 @@ describe("MarketSizingGuidedForm", () => {
     );
   });
 
+  it("shows a unitless calculated answer as a number that can be entered again", () => {
+    render(<MarketSizingGuidedForm templates={marketSizingTemplates.map((template) => ({ ...template, outputUnit: "none" }))} />);
+    completeCoffeeAssumptions();
+    fireEvent.click(screen.getByRole("button", { name: "Continue to Calculation" }));
+    fireEvent.click(screen.getByRole("button", { name: "Continue to Final Answer" }));
+    fireEvent.change(screen.getByLabelText(/Final answer \(/), { target: { value: "2,628,000,000" } });
+    fireEvent.click(screen.getByRole("button", { name: "Submit Answer" }));
+    const result = screen.getByTestId("market-sizing-review-result");
+    expect(result).toHaveTextContent("Final answer matches the calculated result.");
+    expect(result).toHaveTextContent("2,628,000,000");
+    expect(result).not.toHaveTextContent(/2,628,000,000 none/i);
+  });
+
   it("accepts a final answer within 10% when the interview margin is selected", () => {
     render(<MarketSizingGuidedForm templates={marketSizingTemplates} />);
 
