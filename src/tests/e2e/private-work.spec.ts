@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@/tests/e2e/helpers/releaseBrowser";
 
 import { brightCartFullCase } from "../../data/casePractice/fullCaseSimulations";
 import { localPreferenceKeys } from "../../features/settings/localDataInventory";

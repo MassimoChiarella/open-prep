@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@/tests/e2e/helpers/releaseBrowser";
 import { appDatabaseName } from "@/lib/storage/appStorageTypes";
 import historical from "@/tests/fixtures/storage-history/progress-export-v4.json";
 

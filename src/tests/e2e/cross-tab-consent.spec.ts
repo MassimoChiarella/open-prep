@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@/tests/e2e/helpers/releaseBrowser";
 
 const plan = "/case-practice/plan/";
 const firms = (page: Page) => page.getByRole("textbox", { name: /^Target firms/ });

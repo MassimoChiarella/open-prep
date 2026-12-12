@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "@/tests/e2e/helpers/releaseBrowser";
 
 import exampleExhibit from "../../../public/question-pack-exhibit-example.mathdrill.json";
 

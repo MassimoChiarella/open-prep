@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, test } from "@/tests/e2e/helpers/releaseBrowser";
 
 import { questionPackPoolPreferenceStorageKey } from "../../features/question-packs/questionPackPoolPreference";
 
