@@ -1,12 +1,39 @@
 import { describe, expect, it } from "vitest";
 
 import { starterQuestionTemplates } from "@/data/questionTemplates/starterTemplates";
+import { buildDrillSessionSeed } from "@/features/drills/drillSessionQuery";
+import { createDrillSession } from "@/features/drills/sessionFactory";
 import { generateCustomArithmeticQuestion } from "@/features/questions/arithmeticQuestionGenerator";
 import type { DrillSettings, Question, SkillTag } from "@/lib/domain";
 import { createSeededRandom } from "@/lib/random/seededRandom";
 import { validateAnswer } from "@/lib/validation/validateAnswer";
 
 describe("operation-specific arithmetic controls", () => {
+  it.each([[185, 0, "663 / 5 / 6 / 2"], [203, 1, "884 / 5 / 8 / 2"]] as const)(
+    "rounds equivalent 11.05 divisions consistently for session seed %i", (seed, index, expression) => {
+      const drill = settings({
+        tags: ["division"], arithmeticTermCount: 4, arithmeticOperandSize: "small", arithmeticNumberFormat: "integer",
+        arithmeticDivisionMode: "approximate", arithmeticDivisionRounding: "nearest_0_1", questionCount: 5
+      });
+      const { questions } = createDrillSession({ settings: drill, seed: buildDrillSessionSeed(drill, seed) });
+      expect(questions[index].prompt).toContain(expression);
+      expect(questions[index].explanation.steps[1]).toContain("11.05, which rounds to 11.1.");
+      expect(validateAnswer("11.1", questions[index].answer).isCorrect).toBe(true);
+      expect(validateAnswer("11", questions[index].answer).isCorrect).toBe(false);
+    }
+  );
+
+  it.each([[662, 11], [663, 11.1], [664, 11.1], [-663, -11], [-664, -11.1]])(
+    "rounds mixed division with dividend %i at the final step", (dividend, expected) => {
+      let index = 0;
+      const template = starterQuestionTemplates.find((candidate) => candidate.tags.includes("mixed_operations"))!;
+      const question = generateCustomArithmeticQuestion(template, settings({
+        tags: ["mixed_operations"], arithmeticTermCount: 4, arithmeticMixedOperators: ["division"]
+      }), { ...createSeededRandom("mixed-near-ties"), integer: () => [dividend, 5, 6, 2][index++] });
+      expect(question.answer.value).toBe(expected);
+    }
+  );
+
   it.each(["multiple_25", "multiple_50"] as const)("keeps the largest selectable %s products exact", (style) => {
     for (let seed = 0; seed < 80; seed += 1) {
       const drill = settings({ tags: ["multiplication"], difficulty: "expert", arithmeticTermCount: 5,

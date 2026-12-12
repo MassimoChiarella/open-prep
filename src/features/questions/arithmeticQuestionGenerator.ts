@@ -351,97 +351,66 @@ function resolveResult(
     };
   }
 
-  const rawValue = expression.operators.includes("/")
-    ? calculateExpression(expression)
-    : calculateExactDecimalExpression(expression);
-
-  if (operation === "division" && divisionMode === "approximate") {
-    const displayedValue = roundForRule(rawValue, divisionRounding);
+  const exact = calculateExpression(expression);
+  if (expression.operators.includes("/") && (divisionMode === "approximate" || operation === "mixed_operations")) {
+    const rule = operation === "mixed_operations" ? "nearest_0_1" : divisionRounding;
+    const displayedValue = roundForRule(exact, rule);
+    const rawValue = Number(exact.numerator) / Number(exact.denominator);
     return {
       displayedValue,
       explanation: `${renderExpression(expression)} = ${formatNumber(rawValue)}, which rounds to ${formatNumber(displayedValue)}.`,
-      instruction: roundingInstruction(divisionRounding),
-      roundingRule: divisionRounding
+      instruction: roundingInstruction(rule),
+      roundingRule: rule
     };
   }
 
-  if (operation === "mixed_operations" && expression.operators.includes("/")) {
-    const displayedValue = roundForRule(rawValue, "nearest_0_1");
-    return {
-      displayedValue,
-      explanation: `${renderExpression(expression)} = ${formatNumber(rawValue)}, which rounds to ${formatNumber(displayedValue)}.`,
-      instruction: roundingInstruction("nearest_0_1"),
-      roundingRule: "nearest_0_1"
-    };
-  }
-
-  return { displayedValue: rawValue };
+  // Finite decimal products can have more significant digits than a double.
+  // Convert once, without first rounding the numerator.
+  const displayedValue = operation === "division"
+    ? Number(exact.numerator) / Number(exact.denominator)
+    : Number(`${exact.numerator}e-${String(exact.denominator).length - 1}`);
+  return { displayedValue };
 }
 
-function calculateExactDecimalExpression(expression: ArithmeticExpression): number {
-  // A shared decimal scale keeps finite sums/products exact until the final Number conversion.
-  const parts = expression.values.map((value) => String(value).split("."));
-  const precision = parts.reduce((sum, [, fraction = ""]) => sum + fraction.length, 0);
-  const scale = 10n ** BigInt(precision);
-  const values = parts.map(([whole, fraction = ""]) =>
-    BigInt(whole + fraction) * 10n ** BigInt(precision - fraction.length)
-  );
-  const apply = (left: bigint, operator: OperatorSymbol, right: bigint): bigint => {
-    if (operator === "+") return left + right;
-    if (operator === "-") return left - right;
-    return left * right / scale;
-  };
+interface Fraction {
+  numerator: bigint;
+  denominator: bigint;
+}
 
+function calculateExpression(expression: ArithmeticExpression): Fraction {
+  const values = expression.values.map((value) => {
+    const [whole, decimal = ""] = String(value).split(".");
+    return { numerator: BigInt(whole + decimal), denominator: 10n ** BigInt(decimal.length) };
+  });
+  let total = { numerator: 0n, denominator: 1n };
   let current = values[0];
-  let total = 0n;
+
   for (let index = 0; index < expression.operators.length; index += 1) {
     const operator = expression.operators[index];
     const next = values[index + 1];
-    if (expression.useParentheses || operator === "*") {
-      current = apply(current, operator, next);
-    } else {
-      total += current;
-      current = operator === "+" ? next : -next;
-    }
-  }
 
-  const result = total + current;
-  if (precision === 0) return Number(result);
-  const digits = (result < 0n ? -result : result).toString().padStart(precision + 1, "0");
-  return Number(`${result < 0n ? "-" : ""}${digits.slice(0, -precision)}.${digits.slice(-precision)}`);
-}
-
-function calculateExpression(expression: ArithmeticExpression): number {
-  if (expression.useParentheses) {
-    return expression.operators.reduce(
-      (result, operator, index) => applyOperator(result, operator, expression.values[index + 1]),
-      expression.values[0]
-    );
-  }
-
-  let total = 0;
-  let current = expression.values[0];
-
-  for (let index = 0; index < expression.operators.length; index += 1) {
-    const operator = expression.operators[index];
-    const next = expression.values[index + 1];
-
-    if (operator === "*" || operator === "/") {
+    if (expression.useParentheses || operator === "*" || operator === "/") {
       current = applyOperator(current, operator, next);
     } else {
-      total += current;
-      current = operator === "+" ? next : -next;
+      total = applyOperator(total, "+", current);
+      current = operator === "+" ? next : { ...next, numerator: -next.numerator };
     }
   }
 
-  return total + current;
+  return applyOperator(total, "+", current);
 }
 
-function applyOperator(left: number, operator: OperatorSymbol, right: number): number {
-  if (operator === "+") return left + right;
-  if (operator === "-") return left - right;
-  if (operator === "*") return left * right;
-  return left / right;
+function applyOperator(left: Fraction, operator: OperatorSymbol, right: Fraction): Fraction {
+  const { numerator: a, denominator: b } = left;
+  const { numerator: c, denominator: d } = right;
+  switch (operator) {
+    case "+": return { numerator: a * d + b * c, denominator: b * d };
+    case "-": return { numerator: a * d - b * c, denominator: b * d };
+    case "*": return { numerator: a * c, denominator: b * d };
+    case "/": return c < 0n
+      ? { numerator: -a * d, denominator: -b * c }
+      : { numerator: a * d, denominator: b * c };
+  }
 }
 
 function renderExpression(expression: ArithmeticExpression): string {
@@ -552,8 +521,13 @@ function difficultyScale(difficulty: Difficulty): number {
   return { beginner: 1, intermediate: 2, advanced: 4, expert: 8 }[difficulty];
 }
 
-function roundForRule(value: number, rule: ArithmeticDivisionRounding): number {
-  return rule === "nearest_whole" ? Math.round(value) : Math.round(value * 10) / 10;
+function roundForRule({ numerator, denominator }: Fraction, rule: ArithmeticDivisionRounding): number {
+  const scale = rule === "nearest_whole" ? 1n : 10n;
+  const scaled = numerator * scale;
+  // Match Math.round ties toward positive infinity, without floating-point intermediates.
+  const twiceRemainder = 2n * (scaled % denominator);
+  const correction = twiceRemainder >= denominator ? 1n : twiceRemainder < -denominator ? -1n : 0n;
+  return Number(scaled / denominator + correction) / Number(scale);
 }
 
 function roundingInstruction(rule: ArithmeticDivisionRounding): string {

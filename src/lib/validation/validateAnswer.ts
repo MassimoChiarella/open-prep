@@ -126,10 +126,15 @@ function isWithinPercentageTolerance(userValue: number, correctValue: number, to
 
 function isWithinDelta(userValue: number, correctValue: number, allowedDelta: number): boolean {
   const difference = Math.abs(userValue - correctValue);
-  return difference <= allowedDelta || difference - allowedDelta <= comparisonSlack(userValue, correctValue);
+  if (difference <= allowedDelta) return true;
+  const slack = Number.isSafeInteger(userValue) && Number.isSafeInteger(correctValue)
+    ? comparisonSlack(difference, allowedDelta)
+    : comparisonSlack(userValue, correctValue);
+  return difference - allowedDelta <= slack;
 }
 
 function comparisonSlack(left: number, right: number): number {
+  if (Number.isSafeInteger(left) && Number.isSafeInteger(right)) return 0;
   return Math.max(Math.abs(left), Math.abs(right)) * Number.EPSILON * 4;
 }
 

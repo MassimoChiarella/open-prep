@@ -4,6 +4,23 @@ import type { AnswerSpec } from "@/lib/domain";
 import { validateAnswer } from "@/lib/validation/validateAnswer";
 
 describe("validateAnswer", () => {
+  it("does not add magnitude-dependent slack to exact safe integers", () => {
+    const value = 1552 ** 5;
+    for (const tolerance of [
+      undefined, { type: "absolute", value: 0 }, { type: "percentage", value: 0 },
+      { type: "range", min: value, max: value }
+    ] satisfies AnswerSpec["tolerance"][]) {
+      expect(validateAnswer(String(value), { value, tolerance }).isCorrect).toBe(true);
+      for (const offset of [-7, -1, 1, 7]) {
+        expect(validateAnswer(String(value + offset), { value, tolerance }).isCorrect).toBe(false);
+      }
+    }
+    const absolute = { value, tolerance: { type: "absolute" as const, value: 1 } };
+    expect(validateAnswer(String(value + 1), absolute).isCorrect).toBe(true);
+    expect(validateAnswer(String(value + 2), absolute).isCorrect).toBe(false);
+    expect(validateAnswer("129", { value: 100, tolerance: { type: "percentage", value: 0.29 } }).isCorrect).toBe(true);
+  });
+
   it.each([1e-9, 1e-10, 1e-12, -1e-10, 1e-300, -1e-300, Number.MIN_VALUE, -Number.MIN_VALUE])(
     "keeps an exact nonzero answer distinct from zero at magnitude %s", (value) => {
       const raw = new Intl.NumberFormat("en-US", { useGrouping: false, maximumSignificantDigits: 21 }).format(value);
