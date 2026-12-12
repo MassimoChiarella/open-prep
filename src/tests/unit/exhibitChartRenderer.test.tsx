@@ -32,6 +32,37 @@ if (
 }
 
 describe("ExhibitChartRenderer", () => {
+  it.each(["bar_chart", "stacked_bar", "line_chart", "index_chart", "pie_chart"] as const)(
+    "keeps category text separate from a metric named label in %s", async (type) => {
+      const pie = type === "pie_chart";
+      const dataset: ExhibitDataset = {
+        ...barDataset,
+        columns: [
+          { id: "segment", role: "dimension", label: "Segment", valueType: "text" },
+          { id: "label", role: "metric", label: "Sales", unit: "currency", valueType: "currency" }
+        ],
+        rows: [
+          { id: "north", cells: { segment: "North", label: 1400 } },
+          { id: "south", cells: { segment: "South", label: 3000 } }
+        ],
+        visualization: pie
+          ? { type, categoryColumnId: "segment", valueColumnId: "label" }
+          : { type, xColumnId: "segment", yColumnIds: ["label"] }
+      };
+      const { container } = render(<ExhibitChartRenderer dataset={dataset} />);
+      if (!pie) expect(container.querySelector("svg")).toHaveTextContent("North");
+      const marks = container.querySelectorAll(pie ? ".recharts-pie-sector"
+        : type === "line_chart" || type === "index_chart" ? ".recharts-line-dot" : ".recharts-bar-rectangle");
+      expect(marks).toHaveLength(2);
+      fireEvent.mouseEnter(marks[0], { clientX: 200, clientY: 160 });
+      if (!pie) fireEvent.mouseMove(marks[0], { clientX: 200, clientY: 160 });
+      const tooltip = container.querySelector(".recharts-tooltip-wrapper");
+      await waitFor(() => expect(tooltip).toHaveTextContent("North"));
+      expect(tooltip).toHaveTextContent("$1,400");
+      if (!pie) expect(tooltip).toHaveTextContent("Sales");
+    }
+  );
+
   it.each([pieDataset, scatterDataset])("fits $id to its container without sideways-axis guidance", (dataset) => {
     render(<ExhibitChartRenderer dataset={dataset} />);
     expect(screen.getByTestId(`exhibit-chart-canvas-${dataset.id}`)).toHaveClass("w-full", "min-w-0", "h-[320px]");

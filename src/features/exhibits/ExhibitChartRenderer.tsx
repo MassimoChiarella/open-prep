@@ -97,21 +97,16 @@ export const ExhibitChartRenderer = memo(function ExhibitChartRenderer({ dataset
 
 function renderChart(
   dataset: ExhibitDataset,
-  chartData: readonly ExhibitChartDatum[],
+  chartData: ExhibitChartDatum[],
   series: readonly ExhibitChartSeries[],
   t: ReturnType<typeof useI18n>["t"],
   locale: string
 ) {
-  const rechartsData = chartData.map((datum) => ({
-    label: datum.label,
-    ...datum.values
-  }));
-
   if (dataset.visualization.type === "bar_chart" || dataset.visualization.type === "stacked_bar") {
     const stacked = dataset.visualization.type === "stacked_bar";
 
     return (
-      <BarChart data={rechartsData} height={chartHeight} margin={chartMargins} width={chartWidth}>
+      <BarChart data={chartData} height={chartHeight} margin={chartMargins} width={chartWidth}>
         <CartesianGrid stroke={chartGridColor} strokeDasharray="4 4" vertical={false} />
         <XAxis dataKey="label" tick={chartTick} tickMargin={10} />
         <YAxis
@@ -126,7 +121,7 @@ function renderChart(
         />
         {series.map((item) => (
           <Bar
-            dataKey={item.column.id}
+            dataKey={`values.${item.column.id}`}
             fill={item.color}
             isAnimationActive={false}
             key={item.column.id}
@@ -139,7 +134,7 @@ function renderChart(
 
   if (dataset.visualization.type === "line_chart" || dataset.visualization.type === "index_chart") {
     return (
-      <LineChart data={rechartsData} height={chartHeight} margin={chartMargins} width={chartWidth}>
+      <LineChart data={chartData} height={chartHeight} margin={chartMargins} width={chartWidth}>
         <CartesianGrid stroke={chartGridColor} strokeDasharray="4 4" />
         <XAxis dataKey="label" tick={chartTick} tickMargin={10} />
         <YAxis
@@ -154,7 +149,7 @@ function renderChart(
         />
         {series.map((item) => (
           <Line
-            dataKey={item.column.id}
+            dataKey={`values.${item.column.id}`}
             dot={{ fill: item.color, r: 4 }}
             isAnimationActive={false}
             key={item.column.id}
@@ -284,8 +279,8 @@ function renderChart(
       <Pie
         cx="50%"
         cy="50%"
-        data={rechartsData}
-        dataKey={pieSeries.column.id}
+        data={chartData}
+        dataKey={`values.${pieSeries.column.id}`}
         isAnimationActive={false}
         nameKey="label"
         outerRadius="80%"
@@ -409,7 +404,7 @@ function formatTooltipValue(
   dataKey: unknown,
   locale: string
 ): [string, string] {
-  const columnId = String(dataKey ?? name);
+  const columnId = String(dataKey ?? name).replace(/^values\./u, "");
   const column = series.find((item) => item.column.id === columnId)?.column;
   const numericValue = typeof value === "number" ? value : Number(value);
 
