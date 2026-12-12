@@ -1,5 +1,8 @@
 export type FormulaVariables = Record<string, number>;
 
+/** A valid expression can be undefined for particular sampled values. */
+export class FormulaDomainError extends RangeError {}
+
 type Operator = "+" | "-" | "*" | "/" | "^" | "u+" | "u-";
 
 interface NumberToken {
@@ -51,7 +54,7 @@ export function compileFormulaExpression(
     const value = evaluateReversePolishNotation(rpnTokens, variables);
 
     if (!Number.isFinite(value)) {
-      throw new Error("Formula result must be a finite number.");
+      throw new FormulaDomainError("Formula result must be a finite number.");
     }
 
     return value;
@@ -264,7 +267,7 @@ function applyBinaryOperator(operator: Operator, left: number, right: number): n
 
   if (operator === "/") {
     if (right === 0) {
-      throw new Error("Formula cannot divide by zero.");
+      throw new FormulaDomainError("Formula cannot divide by zero.");
     }
 
     return left / right;

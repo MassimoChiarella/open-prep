@@ -1,5 +1,5 @@
 import type { CaseStyleSpec, Difficulty, DrillSettings, ExplanationSpec, Question, QuestionTemplate } from "@/lib/domain";
-import { evaluateFormulaExpression } from "@/lib/math/formulaEvaluator";
+import { evaluateFormulaExpression, FormulaDomainError } from "@/lib/math/formulaEvaluator";
 import { rangeStepCount } from "@/lib/math/steppedRange";
 import { createSeededRandom, type SeededRandom } from "@/lib/random/seededRandom";
 
@@ -122,14 +122,19 @@ export function generateQuestionsFromTemplates(
   const questions: Question[] = [];
   const usedQuestionIds = new Set<string>();
   const maxAttempts = Math.max(settings.questionCount * 25, 25);
+  let invalidDraw: FormulaDomainError | undefined;
 
   for (let attempts = 0; questions.length < settings.questionCount && attempts < maxAttempts; attempts += 1) {
     const template = random.pick(eligibleTemplates);
-    const question = generateQuestionFromTemplate(template, {
-      difficulty: settings.difficulty,
-      random,
-      settings
-    });
+    let question: Question;
+    try {
+      question = generateQuestionFromTemplate(template, { difficulty: settings.difficulty, random, settings });
+    } catch (error) {
+      // Only numeric domain failures are draw-specific. Keep syntax and configuration errors visible.
+      if (!(error instanceof FormulaDomainError)) throw error;
+      invalidDraw = error;
+      continue;
+    }
 
     if (usedQuestionIds.has(question.id)) {
       continue;
@@ -139,6 +144,7 @@ export function generateQuestionsFromTemplates(
     questions.push(question);
   }
 
+  if (questions.length === 0 && invalidDraw !== undefined) throw invalidDraw;
   if (questions.length === 0 || (!allowFewerQuestions && questions.length < settings.questionCount)) {
     throw new Error("Unable to generate enough unique questions for the requested settings.");
   }
@@ -172,7 +178,11 @@ export function generateSimilarQuestionFromTemplates(
   for (let attempt = 0; attempt < 25; attempt += 1) {
     let candidate: Question;
     try {
-      candidate = generateQuestionsFromTemplates(eligibleTemplates, variantSettings, `${seed}:${attempt}`)[0];
+      // Use a single draw per attempt so a failed variant cannot trigger nested retry loops.
+      const random = createSeededRandom(`${seed}:${attempt}`);
+      candidate = generateQuestionFromTemplate(random.pick(eligibleTemplates), {
+        difficulty: variantSettings.difficulty, random, settings: variantSettings
+      });
     } catch {
       // A sampled pack formula can fail for a particular draw. This optional
       // action must never interrupt the feedback for a recorded answer.

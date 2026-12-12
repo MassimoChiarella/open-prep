@@ -2,10 +2,18 @@ import { describe, expect, it } from "vitest";
 
 import {
   compileFormulaExpression,
-  evaluateFormulaExpression
+  evaluateFormulaExpression,
+  FormulaDomainError
 } from "@/lib/math/formulaEvaluator";
 
 describe("evaluateFormulaExpression", () => {
+  it("distinguishes undefined numeric results from malformed expressions", () => {
+    expect(() => evaluateFormulaExpression("1 / x", { x: 0 })).toThrow(FormulaDomainError);
+    expect(() => evaluateFormulaExpression("x ^ 2", { x: 1e200 })).toThrow(FormulaDomainError);
+    expect(() => evaluateFormulaExpression("1 / ", {})).not.toThrow(FormulaDomainError);
+    expect(() => evaluateFormulaExpression("1 / ", {})).toThrow("requires a value");
+  });
+
   it("evaluates arithmetic with variables and precedence", () => {
     expect(evaluateFormulaExpression("price * volume - cost", { price: 12, volume: 5, cost: 10 })).toBe(50);
     expect(evaluateFormulaExpression("(next - old) / old", { old: 80, next: 100 })).toBe(0.25);

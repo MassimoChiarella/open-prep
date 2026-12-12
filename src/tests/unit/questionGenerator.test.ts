@@ -12,7 +12,7 @@ import { createSeededRandom } from "@/lib/random/seededRandom";
 import { validateAnswer } from "@/lib/validation/validateAnswer";
 
 describe("question generation", () => {
-  it("skips invalid optional draws and omits exhausted variants without hiding the scored question", () => {
+  it("recovers from a zero margin on the first draw of a drill or similar question", () => {
     const template: QuestionTemplate = {
       ...starterQuestionTemplates[0], id: "question-pack:example-generated-retail:retail_revenue_generated_001",
       category: "business_math", tags: ["revenue", "multiplication"],
@@ -23,12 +23,19 @@ describe("question generation", () => {
     const settings = drillSettings({ categories: ["business_math"], difficulty: "beginner", questionCount: 1 });
     const [source] = generateQuestionsFromTemplates([template], settings, "recorded");
     const seed = 'drill-pool-1v2dcq-20261212T120000000Z:similar:question-pack:example-generated-retail:retail_revenue_generated_001:v2:[["cost",32],["price",43]]:1';
-    expect(() => generateQuestionsFromTemplates([template], settings, `${seed}:0`)).toThrow("divide by zero");
+    const random = createSeededRandom(`${seed}:0`);
+    expect(() => generateQuestionFromTemplate(random.pick([template]), { difficulty: settings.difficulty, random, settings }))
+      .toThrow("divide by zero");
+    const initial = generateQuestionsFromTemplates([template], settings, `${seed}:0`);
+    expect(initial).toHaveLength(1);
+    expect(Number.isFinite(initial[0].answer.value)).toBe(true);
+    expect(generateQuestionsFromTemplates([template], settings, `${seed}:0`)).toEqual(initial);
     const next = generateSimilarQuestionFromTemplates([template], source, settings, seed);
     expect(next).toBeDefined();
     expect(next?.id).not.toBe(source.id);
     expect(generateSimilarQuestionFromTemplates([template], source, settings, seed)).toEqual(next);
     const invalid = { ...template, formula: { expression: "10000 / (price - price)" } };
+    expect(() => generateQuestionsFromTemplates([invalid], settings, seed)).toThrow("divide by zero");
     expect(generateSimilarQuestionFromTemplates([invalid], source, settings, seed)).toBeUndefined();
   });
 
