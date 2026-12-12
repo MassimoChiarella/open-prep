@@ -234,6 +234,57 @@ test("@browser-smoke native generation-advancing clear removes private revision 
   expect(outcome.saved?.id).toBe(outcome.id);
 });
 
+test("native replacement of 7,000 attempts never scans cleared records and retains individual Fit revision checks", async ({ page }) => {
+  test.setTimeout(90_000);
+  await prepare(page);
+  const result = await page.evaluate(async () => {
+    const api = window.storageTestApi;
+    const storage = api.createIndexedDbAppStorage();
+    const completedAt = "2026-12-01T12:00:00.000Z";
+    const attempt = (id: string) => ({
+      id, completedAt, itemId: "practice", kind: "attempt" as const, module: "structuring" as const, maxScore: 10, score: 7
+    });
+    const story = api.createFitStoryRecord({
+      title: "Launch", competency: "leadership", situation: "Delay", task: "Recover", action: "Plan", result: "Delivered", reflection: "Align"
+    }, completedAt, "old-0");
+    const token = (expectedGeneration: number) => storage.atomic({
+      stores: [], reads: { practice_records: [story.id] }, expectedGeneration
+    }, (view) => ({ operations: [], result: view.practiceRecordToken(story.id) }));
+    try {
+      await api.saveFitStory(storage, story);
+      await storage.atomic({ stores: ["practice_records"], reads: { practice_records: [story.id] } }, () => ({
+        operations: [{ storeName: "practice_records", type: "put", value: attempt(story.id) }], result: undefined
+      }));
+      const overwritten = await token(0);
+      await storage.mutate(Array.from({ length: 6_999 }, (_, index) => ({
+        storeName: "practice_records", type: "put", value: attempt("old-" + (index + 1))
+      })));
+      const replacement = { practice_records: Array.from({ length: 7_000 }, (_, index) => attempt("new-" + index)) };
+      let previousCount = 0;
+      let oldIdReads = 0;
+      await storage.replaceSnapshot(replacement, {
+        readStores: ["practice_records"],
+        preserve(current) {
+          const previous = current.practice_records!;
+          previousCount = previous.length;
+          // A per-row search would read this first key once for every new attempt.
+          const id = previous[0].id;
+          Object.defineProperty(previous[0], "id", { get() { oldIdReads += 1; return id; } });
+          return replacement;
+        }
+      });
+      return {
+        overwritten, previousCount, oldIdReads, retired: await token(1), count: await storage.count("practice_records"),
+        last: (await storage.get("practice_records", "new-6999"))?.kind
+      };
+    } finally { storage.close(); }
+  });
+  expect(result).toEqual({
+    overwritten: { exists: true, generation: 0, revision: 2 },
+    previousCount: 7_000, oldIdReads: 0, retired: { exists: false, generation: 1, revision: 0 }, count: 7_000, last: "attempt"
+  });
+});
+
 test("@browser-smoke native version11 migrates offsets without changing private dates and keeps ordinary paging indexed", async ({ page }) => {
   await prepare(page);
   await seedHistoricalStorage(page, {

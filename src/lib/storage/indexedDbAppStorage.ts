@@ -458,8 +458,9 @@ class IndexedDbAppStorage implements AppStorage {
                     }
                     if (operation.storeName === "practice_records" && operation.type !== "clear") {
                       const id = String(operation.type === "put" ? operation.value.id : operation.key);
+                      // A replacement clear retired every old story and its revision.
                       if (isPrivateDraftKey(id) || (operation.type === "put" && operation.value.kind === "fit_story") ||
-                          records.practice_records?.some((record) => record.id === id && record.kind === "fit_story")) {
+                          (practiceRevisionEpoch === 0 && records.practice_records?.some((record) => record.id === id && record.kind === "fit_story"))) {
                         const revisionEpoch = practiceRevisionEpoch;
                         const request = metadata.get(practiceRevisionKey(id));
                         request.onsuccess = () => {
