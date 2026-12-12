@@ -1,6 +1,7 @@
 import { hasPrivateMarketSizingText, withoutMarketSizingNotes } from "@/features/market-sizing/marketSizingNote";
 import { isPrivatePracticeRecord } from "@/features/settings/privateDataPreservation";
 import {
+  AppStorageConflictError,
   type AppStorage,
   type AppStorageMutation,
   type AppStorageSnapshot
@@ -14,6 +15,11 @@ export interface PersonalDataClearPreview {
   marketSizingNotes: number;
   preparationProfiles: number;
   totalItems: number;
+}
+
+export interface ReviewedPersonalData extends PersonalDataClearPreview {
+  generation: number;
+  personalRevision: number;
 }
 
 export async function previewPersonalDataClear(
@@ -35,16 +41,22 @@ export async function previewPersonalDataClear(
 }
 
 export async function clearPersonalData(
-  storage: AppStorage
+  storage: AppStorage,
+  reviewed?: ReviewedPersonalData
 ): Promise<PersonalDataClearPreview> {
   return storage.atomic({
-    stores: personalDataStoreNames, advanceGeneration: true,
+    stores: personalDataStoreNames, advanceGeneration: true, expectedGeneration: reviewed?.generation,
     reads: { practice_records: "all", market_sizing_attempts: "all" }
   }, (view) => {
     const snapshot = {
       practice_records: view.getAll("practice_records"), market_sizing_attempts: view.getAll("market_sizing_attempts")
     };
     const preview = countPersonalData(snapshot);
+    if (reviewed !== undefined && (reviewed.personalRevision !== view.personalRevision ||
+        reviewed.fitStories !== preview.fitStories || reviewed.preparationProfiles !== preview.preparationProfiles ||
+        reviewed.fullCaseDrafts !== preview.fullCaseDrafts || reviewed.marketSizingNotes !== preview.marketSizingNotes)) {
+      throw new AppStorageConflictError("practice");
+    }
     const operations: AppStorageMutation[] = [];
 
     for (const record of snapshot.practice_records) {

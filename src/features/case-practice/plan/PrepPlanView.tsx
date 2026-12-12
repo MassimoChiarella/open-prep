@@ -26,7 +26,7 @@ import {
 import { loadProgressSummary, type ProgressSummary } from "@/features/progress/progressAggregation";
 import { loadBrowserProgressSummary } from "@/features/progress/browserProgress";
 import { subscribeToLocalDataInvalidation } from "@/features/settings/localDataInvalidation";
-import type { AppStorage } from "@/lib/storage/appStorageTypes";
+import { AppStorageConflictError, type AppStorage } from "@/lib/storage/appStorageTypes";
 import { createIndexedDbAppStorage } from "@/lib/storage/indexedDbAppStorage";
 import { maxStoredStringLength } from "@/lib/validation/inputLimits";
 
@@ -47,7 +47,7 @@ type LoadState =
     }
   | { status: "loading" };
 
-type SaveStatus = "error" | "idle" | "saved" | "saving";
+type SaveStatus = "conflict" | "error" | "idle" | "saved" | "saving";
 
 const defaultDraft: ProfileDraft = {
   experienceLevel: "beginner",
@@ -64,6 +64,7 @@ export function PrepPlanView({
   const { t } = useI18n();
   const [draft, setDraft] = useState<ProfileDraft>(defaultDraft);
   const [hasSavedProfile, setHasSavedProfile] = useState(false);
+  const reviewedProfile = useRef<PrepProfileRecord>();
   const [loadState, setLoadState] = useState<LoadState>({ status: "loading" });
   const [saveStatus, setSaveStatus] = useState<SaveStatus>("idle");
   const saveInFlight = useRef(false);
@@ -99,6 +100,7 @@ export function PrepPlanView({
             loadPracticeAttempts(storage)
           ]);
           if (controller.signal.aborted) return;
+          reviewedProfile.current = profile;
           setDraft(profile === undefined ? defaultDraft : toDraft(profile));
           setHasSavedProfile(profile !== undefined);
           setLoadState({ attempts, progress, status: "ready", today: localDateKey(now) });
@@ -150,14 +152,15 @@ export function PrepPlanView({
       const saved = await savePrepProfile(storage, {
         ...profile,
         updatedAt: new Date().toISOString()
-      });
+      }, reviewedProfile.current);
 
       if (!mounted.current || revision !== lifecycleRevision.current) return;
+      reviewedProfile.current = saved;
       setDraft(toDraft(saved));
       setHasSavedProfile(true);
       setSaveStatus("saved");
-    } catch {
-      if (mounted.current && revision === lifecycleRevision.current) setSaveStatus("error");
+    } catch (error) {
+      if (mounted.current && revision === lifecycleRevision.current) setSaveStatus(error instanceof AppStorageConflictError ? "conflict" : "error");
     } finally {
       saveInFlight.current = false;
       if (mounted.current && revision !== lifecycleRevision.current) setSaveStatus("idle");
@@ -307,6 +310,9 @@ export function PrepPlanView({
 
               {saveStatus === "saved" ? (
                 <LocalSaveNotice detail={t("Your preparation profile and weekly target are saved.")} />
+              ) : null}
+              {saveStatus === "conflict" ? (
+                <LocalSaveNotice label={t("Save failed")} tone="error" detail={t("Your preparation profile changed in another tab. Reload before editing the saved profile.")} />
               ) : null}
               {saveStatus === "error" ? (
                 <LocalSaveNotice

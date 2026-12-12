@@ -22,7 +22,7 @@ import {
   type AppStoreName,
   type AppStoreValue
 } from "@/lib/storage/appStorageTypes";
-import { createAtomicView, isPrivateDraftKey, lifecycleMetadataKey, practiceRevisionKey, sessionRevisionKey } from "@/lib/storage/storageCoordination";
+import { affectsPersonalData, createAtomicView, isPrivateDraftKey, lifecycleMetadataKey, practiceRevisionKey, sessionRevisionKey } from "@/lib/storage/storageCoordination";
 import { assertPersistableRecord, maxStoredPackDepth } from "@/lib/validation/inputLimits";
 import { normalizeStoredTimestamps } from "@/lib/storage/storedTimestamps";
 import { chronologyMetadataKey, compareTimestampIndexKeys, requiresChronologyScan } from "@/lib/storage/storageChronology";
@@ -398,7 +398,8 @@ class IndexedDbAppStorage implements AppStorage {
             remaining -= 1;
             if (remaining !== 0) return;
             try {
-              const decision = decide(createAtomicView(records, reads, generation, revisions, practiceRevisions));
+              const personalRevision: number = lifecycle.result?.personalRevision ?? 0;
+              const decision = decide(createAtomicView(records, reads, generation, revisions, practiceRevisions, personalRevision));
               if (typeof (decision as unknown as { then?: unknown }).then === "function") throw new Error("Atomic decisions must be synchronous.");
               for (const operation of decision.operations) if (operation.type === "put") {
                 assertPersistableRecord(operation.value, operation.storeName === "question_packs" ? { maxDepth: maxStoredPackDepth } : {});
@@ -421,7 +422,6 @@ class IndexedDbAppStorage implements AppStorage {
                       if (operation.storeName === "drill_sessions") {
                         revisions.clear();
                         metadata.delete(IDBKeyRange.bound("session:", "session;", false, true));
-                        metadata.put({ id: lifecycleMetadataKey, generation: nextGeneration });
                       }
                       if (operation.storeName === "practice_records" && options.advanceGeneration) {
                         practiceRevisions.clear();
@@ -467,6 +467,9 @@ class IndexedDbAppStorage implements AppStorage {
                 } catch (error) { abort(error); }
               };
               if (options.advanceGeneration) metadata.put({ id: lifecycleMetadataKey, generation: nextGeneration });
+              else if (decision.operations.some(affectsPersonalData)) {
+                metadata.put({ id: lifecycleMetadataKey, generation, personalRevision: personalRevision + 1 });
+              }
               enqueue();
             } catch (error) { abort(error); }
           };

@@ -188,6 +188,29 @@ describe("LocalSettingsView", () => {
     expect(localData).toHaveTextContent("cannot protect against clearing site data");
   });
 
+  it("requires new consent if a note changes after review with identical counts", async () => {
+    const storage = new MemoryAppStorage();
+    await seedPersonalData(storage);
+    render(<LocalSettingsView storageFactory={() => storage} />);
+    const personal = within(openDisclosure("settings-reset")).getByTestId("settings-personal-clear");
+    await within(personal).findByText("Saved notes");
+    const confirm = within(personal).getByRole("checkbox");
+    const button = within(personal).getByRole("button", { name: "Clear Personal Data" });
+    fireEvent.click(confirm);
+    const [prior] = await storage.getAll("market_sizing_attempts");
+    await storage.put("market_sizing_attempts", { ...prior, note: "New note" });
+    fireEvent.click(button);
+    await within(personal).findByText(/Saved personal data changed/);
+    expect(await storage.getGeneration()).toBe(0);
+    expect((await storage.get("market_sizing_attempts", prior.id))?.note).toBe("New note");
+    expect(confirm).not.toBeChecked();
+    expect(button).toBeDisabled();
+    fireEvent.click(confirm);
+    fireEvent.click(button);
+    await within(personal).findByText("Personal data cleared.");
+    expect(await storage.getGeneration()).toBe(1);
+  });
+
   it("previews and clears only personal text after explicit confirmation", async () => {
     const storage = new MemoryAppStorage();
     await seedPersonalData(storage);

@@ -8,6 +8,21 @@ import { MemoryAppStorage } from "@/tests/unit/memoryAppStorage";
 const conflictMessage = "The installed pack changed in another tab. Review it again before replacing.";
 
 describe("question-pack replacement consent", () => {
+  it("keeps a replacement installed until the new version is reviewed for removal", async () => {
+    const storage = new MemoryAppStorage();
+    await storage.put("question_packs", storedPack("Original"));
+    render(<QuestionPackManager storageFactory={() => storage} view="installed" />);
+    fireEvent.click(await screen.findByText("Manage Original"));
+    fireEvent.click(await screen.findByRole("button", { name: "Remove local pack" }));
+    const newer = storedPack("Replacement", "2.0.0");
+    await storage.put("question_packs", newer);
+    fireEvent.click(screen.getByRole("button", { name: "Remove Pack" }));
+    expect(await screen.findByText(/Review it again before removing/)).toBeInTheDocument();
+    expect(screen.getByText("Manage Replacement")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Remove Pack" })).not.toBeInTheDocument();
+    expect(await storage.get("question_packs", newer.id)).toEqual(newer);
+  });
+
   it.each([false, true])("requires fresh replacement consent after another tab changes an %s-existing target", async (initiallyInstalled) => {
     const storage = new MemoryAppStorage();
     if (initiallyInstalled) await storage.put("question_packs", storedPack("Previously reviewed"));

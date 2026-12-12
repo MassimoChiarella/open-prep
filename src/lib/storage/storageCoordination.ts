@@ -1,5 +1,5 @@
 import type {
-  AppStorageAtomicView, AppStorageReads, AppStorageReplacement, AppStoreKey, AppStoreName,
+  AppStorageAtomicView, AppStorageMutation, AppStorageReads, AppStorageReplacement, AppStoreKey, AppStoreName,
   AppStoreValue, DrillSessionWriteToken
 } from "@/lib/storage/appStorageTypes";
 import { AppStorageConflictError } from "@/lib/storage/appStorageTypes";
@@ -9,12 +9,19 @@ export const sessionRevisionKey = (id: string): string => `session:${id}`;
 export const practiceRevisionKey = (id: string): string => `practice:${id}`;
 export const isPrivateDraftKey = (id: string): boolean => id.startsWith("full-case-draft:");
 
+// Writes to private-bearing records invalidate a reviewed clear, even when counts do not change.
+export function affectsPersonalData(operation: AppStorageMutation): boolean {
+  return operation.storeName === "market_sizing_attempts" ||
+    (operation.storeName === "practice_records" && (operation.type !== "put" || operation.value.kind !== "attempt"));
+}
+
 export function createAtomicView(
   records: AppStorageReplacement,
   reads: AppStorageReads,
   generation: number,
   revisions: ReadonlyMap<string, number>,
-  practiceRevisions: ReadonlyMap<string, number> = new Map()
+  practiceRevisions: ReadonlyMap<string, number> = new Map(),
+  personalRevision = 0
 ): AppStorageAtomicView {
   function get<TStore extends AppStoreName>(storeName: TStore, key: AppStoreKey<TStore>): AppStoreValue<TStore> | undefined {
     const requested = reads[storeName];
@@ -25,6 +32,7 @@ export function createAtomicView(
   }
   return {
     generation,
+    personalRevision,
     get,
     getAll: <TStore extends AppStoreName>(storeName: TStore): AppStoreValue<TStore>[] => {
       if (reads[storeName] !== "all") throw new Error(`Atomic full-store read was not declared: ${storeName}.`);

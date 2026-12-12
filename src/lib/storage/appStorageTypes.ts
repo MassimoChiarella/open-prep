@@ -342,6 +342,7 @@ export type AppStorageReads = Partial<{ [TStore in AppStoreName]: readonly AppSt
 
 export interface AppStorageAtomicView {
   generation: number;
+  personalRevision: number;
   get<TStore extends AppStoreName>(storeName: TStore, key: AppStoreKey<TStore>): AppStoreValue<TStore> | undefined;
   getAll<TStore extends AppStoreName>(storeName: TStore): AppStoreValue<TStore>[];
   sessionToken(id: string): DrillSessionWriteToken;

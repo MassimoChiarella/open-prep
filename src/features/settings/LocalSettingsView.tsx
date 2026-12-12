@@ -44,7 +44,8 @@ import {
 } from "@/features/settings/localProgressExport";
 import {
   clearPersonalData,
-  type PersonalDataClearPreview
+  type PersonalDataClearPreview,
+  type ReviewedPersonalData
 } from "@/features/settings/personalDataClear";
 import { loadUserDrillSettings, resetLocalData } from "@/features/settings/settingsPersistence";
 import {
@@ -56,7 +57,7 @@ import { themePreferenceStorageKey } from "@/features/theme/theme";
 import { ThemePreferenceSelect } from "@/features/theme/ThemePreferenceSelect";
 import { timingAccommodationPreferenceKey } from "@/features/timing/timingAccommodationPreference";
 import type { DrillSettings } from "@/lib/domain";
-import type { AppStorage } from "@/lib/storage/appStorageTypes";
+import { AppStorageConflictError, type AppStorage } from "@/lib/storage/appStorageTypes";
 import { createIndexedDbAppStorage } from "@/lib/storage/indexedDbAppStorage";
 
 type SettingsStatus = "error" | "loading" | "ready" | "reset" | "resetting";
@@ -111,7 +112,8 @@ export function LocalSettingsView({
   const [pendingImport, setPendingImport] = useState<LocalProgressExport | undefined>();
   const [pendingCompleteRestore, setPendingCompleteRestore] = useState<PreparedCompleteRestore>();
   const [personalClearConfirmed, setPersonalClearConfirmed] = useState(false);
-  const [personalClearPreview, setPersonalClearPreview] = useState<PersonalDataClearPreview>();
+  const [personalClearPreview, setPersonalClearPreview] = useState<ReviewedPersonalData>();
+  const [personalClearChanged, setPersonalClearChanged] = useState(false);
   const [personalClearStatus, setPersonalClearStatus] = useState<PersonalClearStatus>("loading");
   const [persistenceStatus, setPersistenceStatus] = useState<PersistenceUiStatus>("checking");
   const [preferenceRestoreFailures, setPreferenceRestoreFailures] = useState<string[]>([]);
@@ -479,17 +481,17 @@ export function LocalSettingsView({
   }
 
   async function handlePersonalDataClear() {
-    if (!personalClearConfirmed) return;
+    if (!personalClearConfirmed || personalClearPreview === undefined) return;
 
     setPersonalClearStatus("clearing");
     let storage: AppStorage | undefined;
 
     try {
       storage = storageFactory();
-      const cleared = await clearPersonalData(storage);
+      const cleared = await clearPersonalData(storage, personalClearPreview);
       const delivery = publishLocalDataInvalidation("personal_data_cleared");
       setPersonalClearConfirmed(false);
-      setPersonalClearPreview({ fitStories: 0, fullCaseDrafts: 0, marketSizingNotes: 0, preparationProfiles: 0, totalItems: 0 });
+      setPersonalClearPreview(undefined);
       setPersonalClearStatus(delivery === "unavailable" ? "partial" : "cleared");
       setAllClearPreview((current) => current === undefined ? current : {
         ...current,
@@ -499,8 +501,11 @@ export function LocalSettingsView({
         ),
         personalItems: 0
       });
-    } catch {
-      setPersonalClearStatus("error");
+    } catch (error) {
+      if (error instanceof AppStorageConflictError) {
+        setPersonalClearChanged(true);
+        refreshInventory();
+      } else setPersonalClearStatus("error");
     } finally {
       storage?.close();
     }
@@ -526,7 +531,7 @@ export function LocalSettingsView({
         preferencesAvailable: true
       });
       setPersonalClearConfirmed(false);
-      setPersonalClearPreview({ fitStories: 0, fullCaseDrafts: 0, marketSizingNotes: 0, preparationProfiles: 0, totalItems: 0 });
+      setPersonalClearPreview(undefined);
       setPersonalClearStatus("ready");
       setPreparedCompleteBackup(undefined);
       setQuestionPackPoolRevision((current) => current + 1);
@@ -1027,7 +1032,10 @@ export function LocalSettingsView({
                 checked={personalClearConfirmed}
                 className="h-4 w-4 shrink-0 accent-coral"
                 disabled={personalClearStatus === "loading" || personalClearStatus === "clearing" || (personalClearPreview?.totalItems ?? 0) === 0}
-                onChange={(event) => setPersonalClearConfirmed(event.currentTarget.checked)}
+                onChange={(event) => {
+                  setPersonalClearChanged(false);
+                  setPersonalClearConfirmed(event.currentTarget.checked);
+                }}
                 type="checkbox"
               />
               {t("I understand this removes only the personal text listed above.")}
@@ -1040,6 +1048,9 @@ export function LocalSettingsView({
             >
               {t(personalClearStatus === "clearing" ? "Clearing personal data..." : "Clear Personal Data")}
             </button>
+            {personalClearChanged && personalClearStatus === "ready" ? (
+              <LocalSaveNotice label={t("Personal Data")} tone="error" detail={t("Saved personal data changed. Review the updated counts and confirm again.")} />
+            ) : null}
             <PersonalClearStatusMessage preview={personalClearPreview} status={personalClearStatus} />
           </section>
 

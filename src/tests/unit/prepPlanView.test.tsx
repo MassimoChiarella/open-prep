@@ -7,11 +7,29 @@ import { publishLocalDataInvalidation } from "@/features/settings/localDataInval
 import { MemoryAppStorage } from "@/tests/unit/memoryAppStorage";
 
 describe("PrepPlanView", () => {
+  it("rejects a stale weekly target update without overwriting another tab's firms", async () => {
+    const storage = new MemoryAppStorage();
+    const profile = {
+      id: "prep-profile", kind: "prep_profile", targetFirms: ["A"], experienceLevel: "beginner",
+      updatedAt: "2026-12-12T00:00:00.000Z", weeklySessions: 5
+    } as const;
+    await storage.put("practice_records", { ...profile, targetFirms: ["A"] });
+    render(<PrepPlanView storageFactory={() => storage} />);
+    const weekly = await screen.findByRole("spinbutton", { name: "Practice sessions per week" });
+    const updated = { ...profile, targetFirms: ["B"] };
+    await storage.put("practice_records", updated);
+    fireEvent.change(weekly, { target: { value: "6" } });
+    fireEvent.click(screen.getByRole("button", { name: "Update Profile" }));
+    expect(await screen.findByText(/Your preparation profile changed in another tab/)).toBeInTheDocument();
+    expect(weekly).toHaveValue(6);
+    expect(await storage.get("practice_records", "prep-profile")).toEqual(updated);
+  });
+
   it("retains oversized target-firm text for correction without saving a partial profile", async () => {
     const storage = new MemoryAppStorage();
-    const put = vi.spyOn(storage, "put");
     render(<PrepPlanView storageFactory={() => storage} />);
     const firms = await screen.findByRole("textbox", { name: /^Target firms/ });
+    const put = vi.spyOn(storage, "atomic");
     const value = `${"x".repeat(50000)},${"y".repeat(50000)}`;
     fireEvent.change(firms, { target: { value } });
     expect(firms).toHaveValue(value);
@@ -28,15 +46,15 @@ describe("PrepPlanView", () => {
 
   it("locks every editable control and permits only one pending save", async () => {
     const storage = new MemoryAppStorage();
-    const originalPut = storage.put.bind(storage);
+    const originalAtomic = storage.atomic.bind(storage);
     let release!: () => void;
     const pending = new Promise<void>((resolve) => { release = resolve; });
-    const put = vi.spyOn(storage, "put").mockImplementation(async (...args) => {
-      await pending;
-      return originalPut(...args);
-    });
     render(<PrepPlanView storageFactory={() => storage} />);
     const firms = await screen.findByRole("textbox", { name: /^Target firms/ });
+    const put = vi.spyOn(storage, "atomic").mockImplementation(async (...args) => {
+      await pending;
+      return originalAtomic(...args);
+    });
     fireEvent.change(firms, { target: { value: "First firm, Second firm" } });
     const form = firms.closest("form")!;
     fireEvent.submit(form);
@@ -55,9 +73,9 @@ describe("PrepPlanView", () => {
 
   it("retains all draft values after a failed save and allows retry", async () => {
     const storage = new MemoryAppStorage();
-    vi.spyOn(storage, "put").mockRejectedValueOnce(new Error("storage unavailable"));
     render(<PrepPlanView storageFactory={() => storage} />);
     const firms = await screen.findByRole("textbox", { name: /^Target firms/ });
+    vi.spyOn(storage, "atomic").mockRejectedValueOnce(new Error("storage unavailable"));
     fireEvent.change(firms, { target: { value: "Retained firm" } });
     fireEvent.click(screen.getByRole("button", { name: "Save Profile" }));
 
@@ -73,9 +91,9 @@ describe("PrepPlanView", () => {
     const storage = new MemoryAppStorage();
     let release!: () => void;
     const pending = new Promise<void>((resolve) => { release = resolve; });
-    vi.spyOn(storage, "put").mockImplementation(() => pending);
     render(<PrepPlanView storageFactory={() => storage} />);
     const firms = await screen.findByRole("textbox", { name: /^Target firms/ });
+    vi.spyOn(storage, "atomic").mockImplementationOnce(() => pending);
     fireEvent.change(firms, { target: { value: "Discarded profile" } });
     fireEvent.click(screen.getByRole("button", { name: "Save Profile" }));
     act(() => { publishLocalDataInvalidation("all_data_cleared", { broadcastChannelFactory: null, fallbackStorage: null }); });

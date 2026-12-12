@@ -18,7 +18,7 @@ import {
   type AppStoreValue,
 } from "@/lib/storage/appStorageTypes";
 import { AppStorageConflictError } from "@/lib/storage/appStorageTypes";
-import { createAtomicView, isPrivateDraftKey } from "@/lib/storage/storageCoordination";
+import { affectsPersonalData, createAtomicView, isPrivateDraftKey } from "@/lib/storage/storageCoordination";
 import { assertPersistableRecord, maxStoredPackDepth } from "@/lib/validation/inputLimits";
 import { normalizeStoredTimestamps } from "@/lib/storage/storedTimestamps";
 import type { PracticeModuleId, PracticeRecord } from "@/features/case-practice/practiceTypes";
@@ -26,7 +26,7 @@ import { compareTimestampIndexKeys } from "@/lib/storage/storageChronology";
 
 export class MemoryAppStorage implements AppStorage {
   private readonly stores = new Map<AppStoreName, Map<IDBValidKey, AppDatabaseSchema[AppStoreName]>>();
-  private readonly coordination = { generation: 0, revisions: new Map<string, number>(), practiceRevisions: new Map<string, number>() };
+  private readonly coordination = { generation: 0, personalRevision: 0, revisions: new Map<string, number>(), practiceRevisions: new Map<string, number>() };
 
   constructor(private readonly failMutationAt?: number) {
     for (const storeName of appStoreNames) {
@@ -64,13 +64,16 @@ export class MemoryAppStorage implements AppStorage {
       const keys = reads[storeName]!;
       (records as Record<string, unknown[]>)[storeName] = this.peekAll(storeName).filter((record) => keys === "all" || keys.includes(record.id as never));
     }
-    const decision = decide(createAtomicView(records, reads, this.coordination.generation, this.coordination.revisions, this.coordination.practiceRevisions));
+    const decision = decide(createAtomicView(records, reads, this.coordination.generation, this.coordination.revisions, this.coordination.practiceRevisions, this.coordination.personalRevision));
     if (typeof (decision as unknown as { then?: unknown }).then === "function") throw new Error("Atomic decisions must be synchronous.");
     for (const operation of decision.operations) {
       if (!options.stores.includes(operation.storeName)) throw new Error(`Atomic write store was not declared: ${operation.storeName}.`);
     }
     this.applyOperations(decision.operations, options.advanceGeneration === true);
-    if (options.advanceGeneration) this.coordination.generation += 1;
+    if (options.advanceGeneration) {
+      this.coordination.generation += 1;
+      this.coordination.personalRevision = 0;
+    } else if (decision.operations.some(affectsPersonalData)) this.coordination.personalRevision += 1;
     return decision.result;
   }
 
@@ -148,6 +151,7 @@ export class MemoryAppStorage implements AppStorage {
     // Direct writes also seed fault-injection fixtures before a failing multi-write transaction.
     assertPersistableRecord(value, storeName === "question_packs" ? { maxDepth: maxStoredPackDepth } : {});
     this.seedLegacy(storeName, normalizeStoredTimestamps(storeName, value));
+    if (affectsPersonalData({ type: "put", storeName, value } as AppStorageMutation)) this.coordination.personalRevision += 1;
   }
 
   /** Represents an older app or an external database edit, bypassing today's write validation. */

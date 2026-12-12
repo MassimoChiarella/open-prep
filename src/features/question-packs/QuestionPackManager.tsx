@@ -72,7 +72,8 @@ export function QuestionPackManager({
   view?: QuestionPackManagerView;
 } = {}) {
   const { formatNumber: formatLocaleNumber, t } = useI18n();
-  const [deleteId, setDeleteId] = useState<string>();
+  const [deleteTarget, setDeleteTarget] = useState<QuestionPackRecord>();
+  const [deleteError, setDeleteError] = useState<string>();
   const [deleteSavingId, setDeleteSavingId] = useState<string>();
   const [errors, setErrors] = useState<string[]>([]);
   const [importStatus, setImportStatus] = useState<ImportStatus>("idle");
@@ -315,15 +316,16 @@ export function QuestionPackManager({
     }
   }
 
-  async function handleDelete(packId: string) {
-    if (deleteInFlight.current) return;
+  async function handleDelete() {
+    if (deleteInFlight.current || deleteTarget === undefined) return;
+    const packId = deleteTarget.id;
     deleteInFlight.current = true;
     setDeleteSavingId(packId);
     let storage: AppStorage | undefined;
 
     try {
       storage = storageFactory();
-      const count = await deleteQuestionPack(storage, packId);
+      const count = await deleteQuestionPack(storage, packId, deleteTarget);
       try {
         removeQuestionPackFromPoolPreference(packId);
       } catch {
@@ -331,12 +333,16 @@ export function QuestionPackManager({
       }
       setPacks((current) => current.filter((pack) => pack.id !== packId));
       setInstalledCount(count);
-      setDeleteId(undefined);
-      setSaveError(undefined);
-      setImportStatus((current) => current === "error" ? "idle" : current);
-    } catch {
-      setSaveError(t("Question pack could not be removed. Try again."));
-      setImportStatus("error");
+      setDeleteTarget(undefined);
+      setDeleteError(undefined);
+    } catch (error) {
+      if (error instanceof QuestionPackConflictError) {
+        const latest = error.current;
+        setPacks((current) => sortPacks(current.flatMap((pack) => pack.id !== packId ? [pack] : latest === undefined ? [] : [latest])));
+        if (latest === undefined) setInstalledCount((count) => Math.max(0, count - 1));
+        setDeleteTarget(undefined);
+        setDeleteError(t("The installed pack changed. Review it again before removing."));
+      } else setDeleteError(t("Question pack could not be removed. Try again."));
     } finally {
       deleteInFlight.current = false;
       setDeleteSavingId(undefined);
@@ -571,13 +577,14 @@ export function QuestionPackManager({
               tone="neutral"
             />
           ) : null}
+          {deleteError === undefined ? null : <LocalSaveNotice detail={deleteError} label={t("Question packs")} tone="error" />}
           {packs.map((pack) => (
             <QuestionPackCard
-              deleting={deleteId === pack.id}
+              deleting={deleteTarget === pack}
               key={pack.id}
-              onCancelDelete={() => setDeleteId(undefined)}
-              onConfirmDelete={() => void handleDelete(pack.id)}
-              onRequestDelete={() => setDeleteId(pack.id)}
+              onCancelDelete={() => setDeleteTarget(undefined)}
+              onConfirmDelete={() => void handleDelete()}
+              onRequestDelete={() => { setDeleteError(undefined); setDeleteTarget(pack); }}
               pack={pack}
               savingDelete={deleteSavingId === pack.id}
             />

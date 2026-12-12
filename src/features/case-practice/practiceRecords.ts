@@ -43,12 +43,19 @@ export async function loadPracticeAttempts(
 
 export async function savePrepProfile(
   storage: AppStorage,
-  profile: Omit<PrepProfileRecord, "id" | "kind">
+  profile: Omit<PrepProfileRecord, "id" | "kind">,
+  expected?: PrepProfileRecord
 ): Promise<PrepProfileRecord> {
   if (!arePrepProfileFirmsWithinLimit(profile.targetFirms)) throw new Error(prepProfileFirmsLimitMessage);
   const record: PrepProfileRecord = { ...profile, id: "prep-profile", kind: "prep_profile" };
-  await storage.put("practice_records", record);
-  return record;
+  const reviewed = JSON.stringify(expected);
+  return storage.atomic({ stores: ["practice_records"], reads: { practice_records: [record.id] } }, (view) => {
+    const current = view.get("practice_records", record.id);
+    if ((current !== undefined && current.kind !== "prep_profile") || JSON.stringify(current) !== reviewed) {
+      throw new AppStorageConflictError("practice");
+    }
+    return { operations: [{ type: "put", storeName: "practice_records", value: record }], result: record };
+  });
 }
 
 export async function loadPrepProfile(storage: AppStorage): Promise<PrepProfileRecord | undefined> {

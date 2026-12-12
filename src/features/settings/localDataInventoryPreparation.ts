@@ -5,7 +5,7 @@ import { createIndexedDbAppStorage } from "@/lib/storage/indexedDbAppStorage";
 
 export type LocalDataInventoryResponse = BackupWorkerResponse<LocalDataRecordInventory>;
 
-/** Browser workers retain private record text and send back counts only. */
+/** Browser workers retain private record text and send back counts and a revision only. */
 export async function prepareLocalDataInventory(storageFactory: () => AppStorage, signal: AbortSignal): Promise<LocalDataRecordInventory> {
   signal.throwIfAborted();
   const storage = storageFactory();

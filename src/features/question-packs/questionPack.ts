@@ -562,9 +562,14 @@ export class QuestionPackConflictError extends Error {
   }
 }
 
-export async function deleteQuestionPack(storage: AppStorage, id: string): Promise<number> {
+export async function deleteQuestionPack(storage: AppStorage, id: string, reviewed?: QuestionPackRecord): Promise<number> {
+  const expected = JSON.stringify(reviewed);
   return withQuestionPackWriteLock(async () => {
-    await storage.delete("question_packs", id);
+    await storage.atomic({ stores: ["question_packs"], reads: { question_packs: [id] } }, (view) => {
+      const current = view.get("question_packs", id);
+      if (expected !== undefined && JSON.stringify(current) !== expected) throw new QuestionPackConflictError(current);
+      return { operations: [{ storeName: "question_packs", type: "delete", key: id }], result: undefined };
+    });
     return storage.count("question_packs");
   });
 }
