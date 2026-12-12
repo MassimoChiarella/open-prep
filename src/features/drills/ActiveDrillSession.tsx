@@ -213,8 +213,9 @@ export function ActiveDrillSession({
     draftLoaded &&
     !writeConflict &&
     completedSession?.score === undefined &&
-    currentQuestion !== undefined &&
-    (session.settings.timeMode === "session" || feedback?.recorded !== true);
+    (currentQuestion !== undefined
+      ? session.settings.timeMode === "session" || feedback?.recorded !== true
+      : session.settings.timeMode === "session" && feedback?.recorded === true && !timer.isExpired);
   const similarQuestion = useMemo(
     () =>
       feedback?.recorded === true &&
@@ -698,6 +699,7 @@ export function ActiveDrillSession({
 
     if (session.settings.timeMode === "session" && timerAt(Date.now()).isExpired) {
       if (currentQuestion !== undefined) recordSessionTimeout(currentQuestion);
+      else setNowMs(Date.now());
       return;
     }
 
@@ -1108,7 +1110,7 @@ export function ActiveDrillSession({
             <FeedbackPanel
               feedback={feedback}
               onRetrySimilar={
-                feedback.recorded && similarQuestion !== undefined ? handleRetrySimilar : undefined
+                feedback.recorded && similarQuestion !== undefined && !timer.isExpired ? handleRetrySimilar : undefined
               }
             />
           ) : null}
@@ -1145,7 +1147,11 @@ export function ActiveDrillSession({
                   >
                     <span className="font-semibold">{formatLocaleNumber(index + 1)}.</span>{" "}
                     {active || response !== undefined ? <bdi dir="auto">{question.prompt}</bdi> : t("Upcoming question")}
-                    {response !== undefined ? <ResponseBadge response={response} /> : null}
+                    {response !== undefined && (session.settings.feedbackMode === "end_of_session" ? (
+                      <span className="mt-2 inline-flex rounded bg-ink/10 px-2 py-1 text-xs font-semibold text-ink">
+                        {t("Recorded")}
+                      </span>
+                    ) : <ResponseBadge response={response} />)}
                   </li>
                 );
               })}

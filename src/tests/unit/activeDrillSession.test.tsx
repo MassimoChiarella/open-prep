@@ -20,6 +20,21 @@ afterEach(() => {
 });
 
 describe("ActiveDrillSession", () => {
+  it("keeps deferred queue badges neutral for correct and incorrect submissions", async () => {
+    const storage = new MemoryAppStorage();
+    const created = createDrillSession({ seed: "deferred-queue", settings: {
+      questionCount: 3, tags: ["addition"], timeMode: "untimed", feedbackMode: "end_of_session"
+    } });
+    await renderRecoveredSession(<ActiveDrillSession initialSession={created.session} questions={created.questions} storageFactory={() => storage} />);
+    for (const value of [String(created.questions[0].answer.value), "999999"]) {
+      fireEvent.change(screen.getByLabelText("Answer"), { target: { value } });
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: "Submit" })));
+    }
+    const queue = screen.getByTestId("active-session-queue");
+    expect(within(queue).getAllByText("Recorded")).toHaveLength(2);
+    expect(queue).not.toHaveTextContent(/Correct|Needs review|pts/);
+  });
+
   it("locks the launch accommodation into the active timer snapshot", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-06-02T00:00:00.000Z"));

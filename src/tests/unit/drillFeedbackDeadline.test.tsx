@@ -56,6 +56,22 @@ describe("whole-session feedback deadlines", () => {
     expect(saved?.responses[1].interviewMath?.interpretationOptionId).toBeUndefined();
   });
 
+  it("removes similar practice at the final deadline without losing the summary", async () => {
+    vi.useFakeTimers();
+    const storage = new MemoryAppStorage();
+    const created = createDrillSession({ seed: "final-clock", settings: {
+      questionCount: 1, tags: ["addition"], feedbackMode: "instant", timeMode: "session", totalSessionSeconds: 4
+    } });
+    await act(async () => { render(<ActiveDrillSession initialSession={created.session} questions={created.questions} storageFactory={() => storage} />); });
+    fireEvent.change(screen.getByLabelText("Answer"), { target: { value: "999999" } });
+    fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+    expect(screen.getByRole("button", { name: "Retry similar question" })).toBeEnabled();
+    await act(async () => { await vi.advanceTimersByTimeAsync(4500); });
+    expect(screen.getByRole("timer")).toHaveTextContent("0:00");
+    expect(screen.queryByRole("button", { name: "Retry similar question" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "View summary" })).toBeEnabled();
+  });
+
   it("preserves the per-question feedback pause", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-09-22T12:00:00.000Z"));
