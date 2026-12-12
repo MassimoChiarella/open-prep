@@ -65,17 +65,32 @@ describe("MarketSizingGuidedForm", () => {
 
   it("retries the same completed estimate after an uncertain save", async () => {
     const storage = new MemoryAppStorage();
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    const unload = () => window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
     const originalPut = storage.put.bind(storage);
     const writes = vi.spyOn(storage, "put").mockImplementationOnce(async (store, record) => {
       await originalPut(store, record);
       throw new Error("Response lost after commit");
     });
     render(<MarketSizingGuidedForm storageFactory={() => storage} templates={marketSizingTemplates} />);
-    submitCoffeeEstimate();
+    expect(unload()).toBe(true);
+    prepareCoffeeEstimate();
+    expect(unload()).toBe(false);
+    const settings = screen.getByRole("link", { name: /Manage backups/ });
+    expect(fireEvent.click(settings)).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Score Draft" }));
     const retry = await screen.findByRole("button", { name: "Retry Save" });
+    expect(fireEvent.click(settings)).toBe(false);
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(unload()).toBe(false);
     const original = structuredClone(storage.peekAll("market_sizing_attempts"));
     fireEvent.click(retry);
+    expect(screen.queryByText("Could not save this market sizing attempt on this device.")).not.toBeInTheDocument();
     await screen.findByText("Score 100/100 saved on this device.");
+    expect(unload()).toBe(true);
+    fireEvent.change(screen.getByLabelText("Notes"), { target: { value: "New note" } });
+    expect(unload()).toBe(false);
+    expect(screen.queryByText("Score 100/100 saved on this device.")).not.toBeInTheDocument();
     expect(writes.mock.calls[1]).toEqual(writes.mock.calls[0]);
     expect(storage.peekAll("market_sizing_attempts")).toEqual(original);
   });

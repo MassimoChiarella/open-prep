@@ -12,6 +12,48 @@ afterEach(() => {
 });
 
 describe("FitPracticeView", () => {
+  it.each([false, true])("keeps the active checklist when saving the story (failed review save=%s)", async (fail) => {
+    const storage = new MemoryAppStorage();
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    render(<FitPracticeView storageFactory={() => storage} />);
+    await screen.findByText("Add a story above, then save it or rehearse without saving.");
+    const unload = () => window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+    expect(unload()).toBe(true);
+    fillStoryDraft("Private story");
+    const settings = screen.getByRole("link", { name: /Open Settings/ });
+    expect(fireEvent.click(settings)).toBe(false);
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(unload()).toBe(false);
+    const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+    click("Rehearse Without Saving");
+    click("Start Rehearsal");
+    click("Finish Rehearsal");
+    const criterion = within(screen.getByRole("group", { name: "Self-review checklist" })).getAllByRole("checkbox")[0];
+    fireEvent.click(criterion);
+    const writes = vi.spyOn(storage, "put");
+    if (fail) {
+      writes.mockRejectedValueOnce(new Error("Unavailable"));
+      click("Save Self-Review");
+      await screen.findByText("Self-review could not be saved.");
+    }
+    click("Save Story");
+    await screen.findByText("Story saved");
+    expect(criterion).toBeChecked();
+    expect(unload()).toBe(false);
+    expect(fireEvent.click(settings)).toBe(false);
+    click("Reset");
+    expect(criterion).toBeChecked();
+    click(fail ? "Retry Save" : "Save Self-Review");
+    await screen.findByText("Self-review saved locally: 1/6.");
+    expect(screen.queryByText("Self-review could not be saved.")).not.toBeInTheDocument();
+    expect(unload()).toBe(true);
+    if (fail) expect(writes.mock.calls.at(-1)).toEqual(writes.mock.calls[0]);
+    expect(storage.peekAll("practice_records").filter((record) => record.kind === "attempt")).toHaveLength(1);
+    fireEvent.change(screen.getByLabelText("Story title"), { target: { value: "Another story" } });
+    expect(screen.queryByText("Story saved")).not.toBeInTheDocument();
+    expect(unload()).toBe(false);
+  });
+
   it("locks every story switch while timing and keeps draft prose when returning to saved stories", async () => {
     const storage = new MemoryAppStorage();
     await seedStory(storage);

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 
 import { badgeClass, buttonClass, cx, statusMessageClass, uiInputs, uiText } from "@/components/uiStyles";
+import { useUnsavedNavigationGuard } from "@/components/useUnsavedChangesGuard";
 import { fitPracticePrompts } from "@/data/casePractice/fitPrompts";
 import {
   createFitStoryRecord,
@@ -74,9 +75,18 @@ export function FitPracticeView({
   const [activeDurationSeconds, setActiveDurationSeconds] = useState<number | null>();
   const [activePrompt, setActivePrompt] = useState<FitPracticePrompt>();
   const [phase, setPhase] = useState<RehearsalPhase>("idle");
-  const storyLocked = phase === "running" || storyStatus === "saving";
   const [completedCriteria, setCompletedCriteria] = useState<FitReviewCriterionId[]>([]);
   const { saveState: reviewStatus, saveAttempt, retrySave, resetSave } = usePracticeAttemptSave(storageFactory);
+  const saving = storyStatus === "saving" || reviewStatus === "saving";
+  const storyLocked = phase === "running" || saving;
+  const original = stories.find((record) => record.id === editingStoryId) ?? createEmptyDraft();
+  const storyChanged = unsavedStory !== undefined ||
+    (Object.keys(draft) as Array<keyof FitStoryDraft>).some((key) => draft[key] !== original[key]);
+  const discardMessage = t("Discard this draft? Your unsaved changes will be lost.");
+  useUnsavedNavigationGuard({
+    isDirty: storyChanged || storyLocked || phase === "review" || storyStatus === "conflict",
+    message: discardMessage
+  });
   const elapsedSecondsRef = useRef(0);
   const rehearsalStartedAt = useRef(0);
   const timingAccommodationTouched = useRef(false);
@@ -88,6 +98,9 @@ export function FitPracticeView({
   const selectedStoryId = requestedStoryId === unsavedStoryId ? unsavedStoryId : savedStory?.id ?? "";
   const selectedStory = selectedStoryId === unsavedStoryId ? unsavedStory : savedStory;
   const availablePrompts = prompts.filter((prompt) => prompt.competency === selectedStory?.competency);
+  if (activePrompt && !availablePrompts.some((prompt) => prompt.id === activePrompt.id)) {
+    availablePrompts.unshift(activePrompt);
+  }
   const selectedPrompt = phase === "idle"
     ? availablePrompts.find((prompt) => prompt.id === selectedPromptId) ?? availablePrompts[0]
     : activePrompt;
@@ -208,7 +221,6 @@ export function FitPracticeView({
 
       if (selectedStoryId === record.id || selectedStoryId === "" || selectedStoryId === unsavedStoryId) {
         setSelectedPromptId(firstPromptId(prompts, record.competency));
-        resetRehearsal();
       }
 
       setUnsavedStory(undefined);
@@ -224,7 +236,7 @@ export function FitPracticeView({
   }
 
   function rehearseWithoutSaving() {
-    if (storyLocked || !validateCurrentDraft()) return;
+    if (storyLocked || !validateCurrentDraft() || !canReplaceReview()) return;
 
     setUnsavedStory({ ...draft });
     setSelectedStoryId(unsavedStoryId);
@@ -236,6 +248,7 @@ export function FitPracticeView({
 
   function handleStoryChange(update: Partial<FitStoryDraft>): void {
     if (storyStatus === "saving") return;
+    if (storyStatus === "saved") setStoryStatus("idle");
     setDraft((current) => ({ ...current, ...update }));
     setValidationErrors((current) => {
       const next = { ...current };
@@ -249,9 +262,7 @@ export function FitPracticeView({
   }
 
   function editStory(story: FitStoryRecord) {
-    const original = stories.find((record) => record.id === editingStoryId) ?? createEmptyDraft();
-    const changed = (Object.keys(draft) as Array<keyof FitStoryDraft>).some((key) => draft[key] !== original[key]);
-    if (changed && !window.confirm(t("Discard this draft? Your unsaved changes will be lost."))) return;
+    if (storyChanged && !window.confirm(discardMessage)) return;
     if (unsavedStory !== undefined) cancelStoryDraft();
     setEditingStoryId(story.id);
     editingStoryToken.current = storyTokens.current.get(story.id);
@@ -285,6 +296,7 @@ export function FitPracticeView({
   }
 
   async function removeStory(story: FitStoryRecord) {
+    if (selectedStoryId === story.id && !canReplaceReview()) return;
     if (!window.confirm(t('Delete "{title}" from this browser?', { title: story.title }))) return;
 
     setStoryStatus("saving");
@@ -314,7 +326,7 @@ export function FitPracticeView({
   }
 
   function chooseStory(storyId: string) {
-    if (storyLocked) return;
+    if (storyLocked || !canReplaceReview()) return;
     const story = storyId === unsavedStoryId
       ? unsavedStory
       : stories.find((candidate) => candidate.id === storyId);
@@ -325,6 +337,7 @@ export function FitPracticeView({
   }
 
   function choosePrompt(promptId: string) {
+    if (storyLocked || !canReplaceReview()) return;
     setSelectedPromptId(promptId);
     resetRehearsal();
   }
@@ -338,6 +351,11 @@ export function FitPracticeView({
     timingAccommodationTouched.current = true;
     setTimingAccommodation(accommodation);
     resetRehearsal();
+  }
+
+  function canReplaceReview() {
+    return phase !== "review" || (completedCriteria.length === 0 && reviewStatus === "idle") ||
+      window.confirm(discardMessage);
   }
 
   function resetRehearsal() {
@@ -423,11 +441,11 @@ export function FitPracticeView({
           editing={editingStoryId !== undefined}
           ephemeral={unsavedStory !== undefined}
           errors={validationErrors}
-          onCancel={cancelStoryDraft}
+          onCancel={() => { if (selectedStoryId !== unsavedStoryId || canReplaceReview()) cancelStoryDraft(); }}
           onChange={handleStoryChange}
           onRehearseWithoutSaving={rehearseWithoutSaving}
           onSubmit={handleSaveStory}
-          running={phase === "running"}
+          running={phase === "running" || reviewStatus === "saving"}
           saving={storyStatus === "saving"}
         />
 
@@ -505,7 +523,7 @@ export function FitPracticeView({
           <Field label={t("Prompt")}>
             <select
               className={uiInputs.base}
-              disabled={phase === "running" || selectedStory === undefined}
+              disabled={storyLocked || selectedStory === undefined}
               onChange={(event) => choosePrompt(event.currentTarget.value)}
               value={selectedPrompt?.id ?? ""}
             >
@@ -587,12 +605,12 @@ export function FitPracticeView({
               {t("Finish Rehearsal")}
             </button>
           ) : (
-            <button className={buttonClass("primary")} disabled={selectedPrompt === undefined} onClick={startRehearsal} type="button">
+            <button className={buttonClass("primary")} disabled={saving || selectedPrompt === undefined} onClick={() => { if (canReplaceReview()) startRehearsal(); }} type="button">
               {phase === "idle" ? t("Start Rehearsal") : t("Rehearse Again")}
             </button>
           )}
           {phase !== "idle" ? (
-            <button className={buttonClass("secondary")} onClick={resetRehearsal} type="button">
+            <button className={buttonClass("secondary")} disabled={saving} onClick={() => { if (canReplaceReview()) resetRehearsal(); }} type="button">
               {t("Reset")}
             </button>
           ) : null}
@@ -620,7 +638,7 @@ export function FitPracticeView({
             ))}
             <p className={uiText.dense}>{t("This records your checklist selections; it does not grade your story text.")}</p>
             {phase === "review" ? (
-              <button className={buttonClass("primary")} disabled={reviewStatus === "saving"} onClick={() => {
+              <button className={buttonClass("primary")} disabled={saving} onClick={() => {
                 if (reviewStatus === "error") void retrySave().then((saved) => { if (saved) setPhase("saved"); });
                 else void saveReview();
               }} type="button">

@@ -8,6 +8,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { EmptyState } from "@/components/EmptyState";
 import { LocalSaveNotice } from "@/components/LocalSaveNotice";
 import { PageHeader } from "@/components/PageHeader";
+import { useUnsavedNavigationGuard } from "@/components/useUnsavedChangesGuard";
 import { evaluateMarketSizingDraft, marketSizingRoundingRule } from "@/features/market-sizing/marketSizingEvaluation";
 import type {
   MarketSizingAssumptionEvaluation,
@@ -64,6 +65,12 @@ export function MarketSizingGuidedForm({
   const [reviewedScore, setReviewedScore] = useState<MarketSizingAttemptScore>();
   const [reviewStatus, setReviewStatus] = useState<string | undefined>();
   const [saveStatus, setSaveStatus] = useState<AttemptSaveStatus>("idle");
+  const hasUnsavedWork = saveStatus !== "saved" && (
+    draft.finalAnswer !== "" || draft.interpretationId !== "" || draft.note !== "" ||
+    Object.values(draft.stepValues).some(Boolean)
+  );
+  const discardMessage = t("Discard this draft? Your unsaved changes will be lost.");
+  useUnsavedNavigationGuard({ isDirty: hasUnsavedWork, message: discardMessage });
   const noteTooLong = draft.note.length > maxStoredStringLength;
   const [acceptWithinTenPercent, setAcceptWithinTenPercent] = useState(false);
   const stageHeadingRef = useRef<HTMLHeadingElement>(null);
@@ -153,11 +160,7 @@ export function MarketSizingGuidedForm({
   }
 
   function startDraft(template: MarketSizingTemplate, focus = false) {
-    const hasUnsavedWork = saveStatus !== "saved" && (
-      draft.finalAnswer !== "" || draft.interpretationId !== "" || draft.note !== "" ||
-      Object.values(draft.stepValues).some(Boolean)
-    );
-    if (hasUnsavedWork && !window.confirm(t("Discard this draft? Your unsaved changes will be lost."))) return;
+    if (hasUnsavedWork && !window.confirm(discardMessage)) return;
     setSelectedTemplateId(template.id);
     updateDraft(() => createEmptyDraft(template));
     shouldFocusStageRef.current = focus;
@@ -1240,6 +1243,7 @@ async function persistReviewedAttempt({
     return;
   }
 
+  setReviewStatus(undefined);
   setSaveStatus("saving");
 
   try {
