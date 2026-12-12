@@ -332,7 +332,7 @@ function createSessionGuidance(
 
 function ReviewStat({ label, value }: { label: string; value: string }) {
   return (
-    <div className="border-s-2 border-ink/15 bg-white/80 px-3 py-2">
+    <div className="min-w-0 border-s-2 border-ink/15 bg-white/80 px-3 py-2 [overflow-wrap:anywhere]">
       <dt className="text-xs font-semibold uppercase tracking-wide text-ink/65">{label}</dt>
       <dd className="mt-1 font-semibold text-ink">{value}</dd>
     </div>

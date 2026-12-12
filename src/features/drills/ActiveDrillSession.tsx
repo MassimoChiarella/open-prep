@@ -1605,7 +1605,7 @@ function FeedbackPanel({
         </div>
         <p className="text-sm leading-6 text-ink/75">{t(feedback.validation.feedbackMessage)}</p>
         <dl className="grid gap-2 text-sm sm:grid-cols-2">
-          <div className="rounded-md bg-white/80 px-3 py-2">
+          <div className="min-w-0 rounded-md bg-white/80 px-3 py-2 [overflow-wrap:anywhere]">
             <dt className="text-xs font-semibold uppercase tracking-wide text-ink/65">{t("Your answer")}</dt>
             <dd className="mt-1 font-semibold text-ink">
               {formatSubmittedAnswer(feedback.rawInput, feedback.selectedUnit)}
