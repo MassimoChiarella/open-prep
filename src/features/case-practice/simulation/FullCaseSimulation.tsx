@@ -127,7 +127,9 @@ function FullCaseSession({
     else if (draftStatus === "error" || draftStatus === "conflict") exitMessage = "Leave this active session? Some recent progress could not be saved on this device.";
   }
 
-  const hasAnswers = stage > 0 || questions.some((question) => question.text !== "") || hypothesisId !== "" || branchIds.length > 0;
+  const hasAnswers = stage > 0 || includeQuestionRanking || questions.some((question) => question.text !== "") ||
+    hypothesisId !== "" || branchIds.length > 0 || calculationInput !== "" ||
+    ideaIds.length > 0 || Object.keys(synthesis).length > 0;
   useUnsavedNavigationGuard({
     message: t(exitMessage),
     // Both links already call confirmFocusedTaskExit. Guard browser history and reload here.
@@ -264,7 +266,8 @@ function FullCaseSession({
   }
 
   async function resumeDraft(): Promise<void> {
-    if (pendingDraft === undefined || draftDeleting || draftDeleteFailed || draftResuming) return;
+    if (result !== undefined || pendingDraft === undefined || draftDeleting || draftDeleteFailed || draftResuming) return;
+    if (hasAnswers && !window.confirm(t("Discard this draft? Your unsaved changes will be lost."))) return;
     const run = runRevision.current;
     const lifecycle = lifecycleRevision.current;
     setDraftResuming(true);
@@ -556,14 +559,14 @@ function FullCaseSession({
             }} />
           {t("Save a private draft on this device so I can resume this case.")}
         </label>
-        {pendingDraft !== undefined ? (
+        {pendingDraft !== undefined && result === undefined ? (
           <div className="flex flex-wrap items-center gap-3">
             <p className={uiText.body}>{t("A saved case draft is available.")}</p>
             <button className={buttonClass("primary")} disabled={draftDeleting || draftDeleteFailed || draftResuming || draftStatus === "conflict"} type="button" onClick={() => void resumeDraft()}>{t("Resume draft")}</button>
             <button id="full-case-discard-draft" className={buttonClass("secondary")} disabled={draftDeleting || draftResuming || draftStatus === "conflict"} type="button" onClick={() => void discardDraft()}>{t("Discard draft")}</button>
           </div>
         ) : null}
-        {draftStatus === "incompatible" ? (
+        {draftStatus === "incompatible" && result === undefined ? (
           <div className="grid gap-2">
             <p className={uiText.body}>{t("The saved draft uses different case content or is invalid. Discard it to save a new draft.")}</p>
             <button id="full-case-discard-draft" className={buttonClass("secondary")} disabled={draftDeleting} type="button" onClick={() => void discardDraft()}>{t("Discard draft")}</button>
@@ -578,7 +581,7 @@ function FullCaseSession({
       {scoringIssue !== undefined ? <p className="border-s-2 border-coral bg-coral/10 p-4 text-sm text-ink" role="alert">{t(scoringIssue.message)}</p> : null}
 
       {result === undefined ? (
-        <>
+        <fieldset className="contents" disabled={draftResuming}>
           <StageProgress stage={stage} stages={stages} />
 
           {currentStage?.id === "questioning" && simulation.questioning !== undefined ? (
@@ -661,7 +664,7 @@ function FullCaseSession({
               </button>
             )}
           </div>
-        </>
+        </fieldset>
       ) : (
         <FullCaseReview
           calculationQuestion={calculationQuestion}

@@ -25,6 +25,60 @@ async function draft(): Promise<FullCaseDraftRecord> {
 }
 
 describe("full-case private drafts", () => {
+  it("requires consent before replacing unfinished questions with a saved draft", async () => {
+    const storage = new MemoryAppStorage();
+    const saved = await draft();
+    await storage.put("practice_records", saved);
+    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+    render(<FullCaseSimulation storageFactory={() => storage} />);
+    const resume = await screen.findByRole("button", { name: "Resume draft" });
+    const question = screen.getByRole("textbox", { name: "Question 1" });
+    fireEvent.change(question, { target: { value: "Unfinished question" } });
+    fireEvent.click(resume);
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(question).toHaveValue("Unfinished question");
+    expect(await storage.get("practice_records", saved.id)).toMatchObject({ questions: saved.questions });
+    fireEvent.click(resume);
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Question 1" })).toHaveValue(saved.questions[0].text));
+    expect(confirm).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps an unrelated draft through a fresh result and retry", async () => {
+    const storage = new MemoryAppStorage();
+    const saved = await draft();
+    await storage.put("practice_records", saved);
+    render(<FullCaseSimulation storageFactory={() => storage} />);
+    await screen.findByRole("button", { name: "Resume draft" });
+    for (const input of screen.getAllByPlaceholderText("Type a question you would ask the interviewer")) {
+      fireEvent.change(input, { target: { value: "What drives demand?" } });
+    }
+    const advance = (stage: string) => fireEvent.click(screen.getByRole("button", { name: `Continue to ${stage}` }));
+    advance("Structure");
+    fireEvent.click(screen.getAllByRole("radio")[0]);
+    fireEvent.click(screen.getByRole("checkbox", { name: /Customer demand/ }));
+    advance("Exhibit and math");
+    fireEvent.change(screen.getByLabelText("Your answer (Currency)"), { target: { value: "$120K" } });
+    advance("Brainstorm");
+    for (const [name, limit] of [
+      [/^Include /, brightCartFullCase.brainstorming.selectionLimit],
+      [/^Prioritize /, brightCartFullCase.brainstorming.priorityLimit]
+    ] as const) {
+      for (const input of screen.getAllByRole("checkbox", { name }).slice(0, limit)) fireEvent.click(input);
+    }
+    advance("Synthesize");
+    for (const options of Object.values(brightCartFullCase.synthesis.options)) {
+      fireEvent.click(screen.getByRole("radio", { name: options[0].label }));
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Complete Case" }));
+    await screen.findByText("This full-case result is available to your local preparation roadmap.");
+    expect(screen.queryByRole("button", { name: "Resume draft" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Discard draft" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Retry Full Case" }));
+    expect(await storage.get("practice_records", saved.id)).toMatchObject({ questions: saved.questions });
+    fireEvent.click(screen.getByRole("button", { name: "Resume draft" }));
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Question 1" })).toHaveValue(saved.questions[0].text));
+  });
+
   it.each([0, 1])("focuses the restored heading when resuming stage %s", async (stage) => {
     const storage = new MemoryAppStorage();
     await storage.put("practice_records", { ...await draft(), stage });
