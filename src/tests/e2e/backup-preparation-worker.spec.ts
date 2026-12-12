@@ -2,6 +2,27 @@ import { expect, test } from "@/tests/e2e/helpers/releaseBrowser";
 
 import { createOfflineOrigin } from "@/tests/e2e/helpers/offlineOrigin";
 
+test("@release-check a transient first registration failure recovers before offline reopening", async ({ page, context }) => {
+  await page.addInitScript(() => {
+    const original = navigator.serviceWorker.register.bind(navigator.serviceWorker);
+    let attempts = 0;
+    Object.defineProperty(navigator.serviceWorker, "register", {
+      value: (...args: Parameters<typeof original>) => {
+        document.documentElement.dataset.registrations = String(++attempts);
+        if (attempts === 1) return Promise.reject(new Error("Transient registration failure"));
+        return original(...args);
+      }
+    });
+  });
+  await page.goto("/settings/");
+  await expect(page.locator("html")).toHaveAttribute("data-registrations", "2", { timeout: 15_000 });
+  await page.evaluate(async () => { await navigator.serviceWorker.ready; });
+  await context.setOffline(true);
+  const next = await context.newPage();
+  await next.goto("/settings/");
+  await expect(next.getByTestId("settings-local-data")).toBeVisible();
+});
+
 test("@release-check complete backup preparation, download, restore and reopening work offline", { tag: "@browser-smoke" }, async ({ baseURL, browserName, context, page }) => {
   // WebKit's offline emulation blocks service-worker delivery; stop an isolated origin instead.
   const isolated = browserName === "webkit" ? await createOfflineOrigin(baseURL!) : undefined;
