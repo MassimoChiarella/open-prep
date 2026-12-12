@@ -46,6 +46,10 @@ export function serializeQuestionPackPoolPreference(preference: QuestionPackPool
   return JSON.stringify(normalizeQuestionPackPoolPreference(preference));
 }
 
+export function buildSinglePackDraftScope(pack: QuestionPackPoolIdentity): string {
+  return buildQuestionPackPoolDraftScope({ mode: "selected_only", selectedPackIds: [pack.id] }, [pack]);
+}
+
 export function buildQuestionPackPoolDraftScope(
   preference: QuestionPackPoolPreference,
   installedPacks: readonly QuestionPackPoolIdentity[]

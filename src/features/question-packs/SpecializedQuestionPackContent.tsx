@@ -24,6 +24,7 @@ import {
   toQuestionPackExhibitDatasets,
   toQuestionPackMarketSizingTemplates
 } from "@/features/question-packs/questionPack";
+import { buildSinglePackDraftScope } from "@/features/question-packs/questionPackPoolPreference";
 import { createIndexedDbAppStorage } from "@/lib/storage/indexedDbAppStorage";
 import type { AppStorage } from "@/lib/storage/appStorageTypes";
 import {
@@ -231,12 +232,15 @@ export function QuestionPackBenchmarkSession({
     );
   }
 
+  const owner = state.packs.find((pack) => pack.id === benchmark.settings.questionPackId);
+  const draftKeyScope = owner === undefined ? undefined : buildSinglePackDraftScope(owner);
   return (
     <QuestionPackContentBoundary pack={boundaryPack}>
       <LockedBenchmarkSession
-        key={JSON.stringify([benchmark.id, packId, timingAccommodation])}
+        key={JSON.stringify([benchmark.id, packId, timingAccommodation, draftKeyScope])}
         backHref={backHref}
         benchmark={benchmark}
+        draftKeyScope={draftKeyScope}
         storageFactory={storageFactory}
         timingAccommodation={timingAccommodation}
       />
@@ -247,11 +251,13 @@ export function QuestionPackBenchmarkSession({
 function LockedBenchmarkSession({
   backHref,
   benchmark,
+  draftKeyScope,
   storageFactory,
   timingAccommodation
 }: {
   backHref: string;
   benchmark: BenchmarkTest;
+  draftKeyScope?: string;
   storageFactory: () => AppStorage;
   timingAccommodation: TimingAccommodation;
 }) {
@@ -282,6 +288,7 @@ function LockedBenchmarkSession({
   return (
       <ActiveDrillSession
         benchmarkId={benchmark.id}
+        draftKeyScope={draftKeyScope}
         initialSession={created.session}
         lockedModeSummary={[
           {

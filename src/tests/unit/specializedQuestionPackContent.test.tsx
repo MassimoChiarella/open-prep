@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { benchmarkTests } from "@/data/questionBank/benchmarkTests";
@@ -274,6 +274,44 @@ describe("specialized question-pack content", () => {
     expect(within(lockPanel).getByText("4 min")).toBeInTheDocument();
     expect(within(lockPanel).getByText("Double time: 8 min")).toBeInTheDocument();
     expect(screen.getByText(/excluded from Standard comparisons and personal bests/)).toBeInTheDocument();
+  });
+
+  it.each(["direct", "pool"])("resumes only the same installed benchmark from a %s launch", async (source) => {
+    const storage = new MemoryAppStorage();
+    const pack = readValidPack("question-pack-benchmark-example.mathdrill.json");
+    if (pack.kind !== "benchmark") throw new Error("Expected a benchmark fixture.");
+    const unrelated = { ...pack, id: "other-benchmark" };
+    await storage.put("question_packs", pack);
+    await storage.put("question_packs", unrelated);
+    writeQuestionPackPoolPreference({ mode: "selected_only", selectedPackIds: [unrelated.id, pack.id] });
+    const launch = async () => {
+      const view = render(<QuestionPackBenchmarkSession
+        benchmarkId="question-pack:example-foundations-benchmark:version:1.0:benchmark:foundations-check"
+        builtInBenchmarks={benchmarkTests}
+        packId={source === "direct" ? pack.id : undefined}
+        storageFactory={() => storage}
+      />);
+      await waitFor(() => expect(screen.getByLabelText("Answer")).toBeEnabled());
+      return view;
+    };
+    const first = await launch();
+    fireEvent.change(screen.getByLabelText("Answer"), { target: { value: "300" } });
+    fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+    await waitFor(() => expect(storage.peekAll("drill_sessions")[0]?.responses).toHaveLength(1));
+    first.unmount();
+    const importedAt = "2026-09-01T12:00:00.000Z";
+    await storage.put("question_packs", { ...unrelated, importedAt });
+    const resumed = await launch();
+    expect(screen.getByTestId("active-question-prompt")).toHaveTextContent(pack.benchmarks[0].questions[1].prompt);
+    resumed.unmount();
+
+    const replacement = structuredClone(pack);
+    replacement.importedAt = importedAt;
+    replacement.benchmarks[0].questions[0].prompt = "A warehouse counts 125 boxes and 175 envelopes. How many items in total?";
+    await storage.put("question_packs", replacement);
+    await launch();
+    expect(screen.getByTestId("active-question-prompt")).toHaveTextContent(replacement.benchmarks[0].questions[0].prompt);
+    await waitFor(() => expect(storage.peekAll("drill_sessions")).toHaveLength(2));
   });
 
   it("replaces the active questions when benchmark props change", async () => {

@@ -441,7 +441,8 @@ export function createQuestionPackDrillSession(
       id: options.sessionId ?? buildQuestionPackSessionId(pack.id, options.difficulty, startedAt),
       startedAt,
       settings: {
-        categories: Array.from(new Set(questions.map((question) => question.category))),
+        // The launch covers the eligible pool. A shuffled sample must not change its draft key.
+        categories: Array.from(new Set(eligible.map((question) => question.category))),
         difficulty: options.difficulty,
         questionCount: questions.length,
         questionPackId: pack.id,
