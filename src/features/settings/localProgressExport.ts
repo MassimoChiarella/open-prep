@@ -139,7 +139,10 @@ export async function replaceLocalProgressWithImport(
     throw new Error(validation.errors[0] ?? "Local progress import is invalid.");
   }
 
-  const imported = normalizeSnapshotTimestamps(validation.exportData.stores);
+  // The keys passed to replaceSnapshot are also the stores it will clear.
+  const imported = normalizeSnapshotTimestamps(Object.fromEntries(
+    progressStoreNames.map((key) => [key, validation.exportData.stores[key]])
+  ) as LocalProgressExportStores);
   await storage.replaceSnapshot(imported, validation.exportData.privacyScope === "standard" ? {
     readStores: privatePreservationStoreNames,
     preserve: (current) => normalizeSnapshotTimestamps(preservePrivateData(imported, {
@@ -271,6 +274,9 @@ export function validateLocalProgressImportPayload(
 
 function validateStores(stores: Record<string, unknown>, addError: (error: string) => void): void {
   let totalRecords = 0;
+  if (Object.keys(stores).some((key) => !localProgressExportStoreNames.some((name) => name === key))) {
+    addError("Import contains a store outside the progress export scope.");
+  }
 
   for (const storeName of localProgressExportStoreNames) {
     const records = stores[storeName];

@@ -172,6 +172,18 @@ describe("local progress export schema", () => {
     expect(await storage.get("market_sizing_attempts", "market-1")).toHaveProperty("note", "Private sizing note");
   });
 
+  it.each(["question_packs", "_coordination", "unexpected"])("rejects %s without clearing any data", async (extraKey) => {
+    const storage = new MemoryAppStorage();
+    const pack = questionPackRecord();
+    await storage.put("question_packs", pack);
+    const imported = emptyProgressExport("2026-12-12T00:00:00.000Z");
+    Object.assign(imported.stores, { [extraKey]: [] });
+    expect(validateLocalProgressImportPayload(imported).status).toBe("invalid");
+    await expect(replaceLocalProgressWithImport(storage, imported)).rejects.toThrow("outside the progress export scope");
+    expect(await storage.getAll("question_packs")).toEqual([pack]);
+    expect(await storage.getGeneration()).toBe(0);
+  });
+
   it("replaces existing local data with imported records", async () => {
     const storage = new MemoryAppStorage();
     const oldSettings = createUserSettingsRecord(createDrillSettings({ questionCount: 3 }), "2026-06-02T00:00:00.000Z");
