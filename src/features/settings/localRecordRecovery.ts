@@ -3,7 +3,7 @@ import {
   type AppStorage, type AppStorageAtomicView, type AppStorageMutation, type AppStorageSnapshot, type AppStoreName
 } from "@/lib/storage/appStorageTypes";
 import { publishLocalDataInvalidation } from "@/features/settings/localDataInvalidation";
-import type { StoredRecordIssue } from "@/features/settings/recordDiagnostics";
+import { duplicateScheduleIssue, duplicateScheduleOwners, type StoredRecordIssue } from "@/features/settings/recordDiagnostics";
 import { inspectProgressRecord } from "@/features/settings/localProgressExport";
 import { inspectBackupPackRecord } from "@/features/settings/completeBackup";
 
@@ -32,6 +32,7 @@ export function summarizeLocalRecoveryPreview(preview: LocalRecoveryPreview): Lo
 }
 
 const allReads = Object.fromEntries(appStoreNames.map((name) => [name, "all" as const]));
+const invalidKeyReason = "The stored key is invalid. Automatic removal is unavailable for this record.";
 
 export async function diagnoseLocalRecovery(storage: AppStorage): Promise<LocalRecoveryItem[]> {
   const { snapshot } = await readSnapshot(storage);
@@ -86,18 +87,32 @@ function snapshotFromView(view: AppStorageAtomicView): Snapshot {
 
 function diagnoseSnapshot(snapshot: Snapshot): LocalRecoveryItem[] {
   const items = new Map<string, LocalRecoveryItem>();
+  const conflicts = duplicateScheduleOwners(snapshot.retry_schedules);
   for (const storeName of appStoreNames) {
-    for (const record of snapshot[storeName]) {
+    for (const [index, record] of snapshot[storeName].entries()) {
       const issues = storeName === "question_packs" ? inspectBackupPackRecord(record) : inspectProgressRecord(storeName, record);
+      if (typeof record.id !== "string" || !record.id) {
+        const id = JSON.stringify([storeName, index, "invalid_key"]);
+        items.set(id, { id, storeName, recordId: "(invalid record ID)", issues, action: "remove_record",
+          unavailableReason: invalidKeyReason });
+        continue;
+      }
+      const duplicate = storeName === "retry_schedules" && "sourceId" in record && conflicts.has(record.sourceId);
+      if (duplicate) issues.push(duplicateScheduleIssue(record.id));
       if (issues.length === 0) continue;
-      const owner = resolveOwner(snapshot, storeName, record.id);
+      // A duplicate can be removed in isolation. Never cascade to its valid attempt.
+      const owner = duplicate ? { storeName, recordId: record.id } : resolveOwner(snapshot, storeName, record.id);
+      if (typeof owner.recordId !== "string" || !owner.recordId) {
+        // A valid response key can still point at a legacy numeric session key.
+        const id = JSON.stringify([storeName, record.id, "invalid_owner"]);
+        items.set(id, { id, storeName, recordId: record.id, action: "remove_record", issues, unavailableReason: invalidKeyReason });
+        continue;
+      }
       const action = storeName === "market_sizing_attempts" && issues.every((issue) => issue.path === "note" || issue.path.startsWith("note.") || issue.path.startsWith("note[")) ? "remove_note" : "remove_record";
       const id = JSON.stringify([owner.storeName, owner.recordId, action]);
       const existing = items.get(id);
       if (existing !== undefined) { existing.issues.push(...issues); continue; }
-      items.set(id, { id, ...owner, action, issues,
-        ...(typeof record.id === "string" && record.id.length > 0 ? {} : { unavailableReason: "The stored key is invalid. Automatic removal is unavailable for this record." })
-      });
+      items.set(id, { id, ...owner, action, issues });
     }
   }
   return [...items.values()].map((item) => {
@@ -137,7 +152,9 @@ function makePreview(snapshot: Snapshot, generation: number, item: LocalRecovery
   const { records, reviewHistoryRetained } = collectOwnedRecords(snapshot, item);
   const counts: Partial<Record<AppStoreName, number>> = {};
   for (const record of records) counts[record.storeName] = (counts[record.storeName] ?? 0) + 1;
-  const fingerprint = JSON.stringify(encodeValue({ storeName: item.storeName, recordId: item.recordId, action: item.action, records }));
+  const schedule = item.storeName === "retry_schedules" ? snapshot.retry_schedules.find((row) => row.id === item.recordId) : undefined;
+  const siblings = schedule && snapshot.retry_schedules.filter((row) => row.sourceId === schedule.sourceId);
+  const fingerprint = JSON.stringify(encodeValue({ storeName: item.storeName, recordId: item.recordId, action: item.action, records, siblings }));
   return { ...item, generation, records, counts, fingerprint, reviewHistoryRetained };
 }
 
@@ -166,6 +183,9 @@ function collectOwnedRecords(snapshot: Snapshot, item: LocalRecoveryItem): { rec
       records.push({ storeName: "mistake_notebook", recordId: mistake.id, value: mistake }); mistakeIds.add(mistake.id);
     }
     for (const schedule of snapshot.retry_schedules) if (mistakeIds.has(schedule.sourceId)) records.push({ storeName: "retry_schedules", recordId: schedule.id, value: schedule });
+  }
+  if (records.some(({ recordId }) => typeof recordId !== "string" || !recordId)) {
+    throw new Error(invalidKeyReason);
   }
   return { records, reviewHistoryRetained };
 }

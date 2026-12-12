@@ -7,7 +7,7 @@ import {
   type CompleteBackupV1
 } from "@/features/settings/completeBackup";
 import { isPrivatePracticeRecord } from "@/features/settings/privateDataPreservation";
-import { assertBackupCompatibleRecords } from "@/features/settings/recordDiagnostics";
+import { assertBackupCompatibleRecords, duplicateScheduleIssue, duplicateScheduleOwners, IncompatibleStoredRecordError } from "@/features/settings/recordDiagnostics";
 import { completeBackupLimits } from "@/features/settings/localDataInventory";
 import { appStoreNames, type AppStoreName } from "@/lib/storage/appStorageTypes";
 
@@ -64,6 +64,12 @@ export async function createSerializedCompleteBackupSet(
   signal?: AbortSignal
 ): Promise<SerializedCompleteBackupFile[]> {
   signal?.throwIfAborted();
+  // An owner may appear in different files even when each file validates alone.
+  const conflicts = duplicateScheduleOwners(snapshot.retry_schedules);
+  const duplicate = snapshot.retry_schedules.find((record) => conflicts.has(record.sourceId));
+  if (duplicate) throw new IncompatibleStoredRecordError([duplicateScheduleIssue(
+    typeof duplicate.id === "string" ? duplicate.id : "(invalid record ID)"
+  )]);
   const exportedAt = options.exportedAt ?? new Date().toISOString();
   const scopes = options.selectedOptionalScopes ?? [];
   const chunks: CompleteBackupSnapshot[] = [];

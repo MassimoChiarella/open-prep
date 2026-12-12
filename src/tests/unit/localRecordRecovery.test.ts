@@ -12,6 +12,52 @@ import { createCompleteBackupFilesFromStorage, restoreCompleteBackupFiles } from
 import { normalizeSnapshotTimestamps } from "@/lib/storage/storedTimestamps";
 
 describe("individual incompatible-record recovery", () => {
+  it("blocks conflicting schedules across part boundaries and removes just the reviewed duplicate", async () => {
+    const storage = new MemoryAppStorage();
+    const date = "2026-01-01T00:00:00.000Z";
+    const schedule = { sourceType: "mistake_notebook" as const, createdAt: date, updatedAt: date,
+      dueAt: date, attemptCount: 1, intervalDays: 1 };
+    for (let i = 0; i <= 5_000; i++) storage.seedLegacy("retry_schedules", {
+      ...schedule, id: `row-${i}`, sourceId: `mistake-${i % 5_000}`
+    });
+    await expect(createCompleteBackupFilesFromStorage(storage)).rejects.toThrow("Multiple review schedules");
+    const items = await diagnoseLocalRecovery(storage);
+    expect(items.map((item) => item.recordId)).toEqual(["row-0", "row-5000"]);
+    const [keep, discard] = await Promise.all(items.map((item) => prepareLocalRecovery(storage, item)));
+    expect(discard.counts).toEqual({ retry_schedules: 1 });
+    await applyLocalRecovery(storage, discard);
+    await expect(applyLocalRecovery(storage, keep)).rejects.toThrow();
+    expect(await storage.count("retry_schedules")).toBe(5_000);
+    expect(await storage.get("retry_schedules", "row-0")).toBeDefined();
+    expect(await diagnoseLocalRecovery(storage)).toEqual([]);
+    await expect(createCompleteBackupFilesFromStorage(storage)).resolves.toBeDefined();
+  }, 20_000);
+
+  it("keeps unsupported legacy keys separate from repairable records", async () => {
+    const storage = new MemoryAppStorage();
+    for (const id of [42, ["42"], "42"]) storage.seedLegacy("responses", { id } as never);
+    const items = await diagnoseLocalRecovery(storage);
+    expect(new Set(items.map((item) => item.id)).size).toBe(3);
+    for (const item of items.slice(0, 2)) {
+      expect(item.recordId).toBe("(invalid record ID)");
+      await expect(prepareLocalRecovery(storage, item)).rejects.toThrow("stored key is invalid");
+    }
+    await applyLocalRecovery(storage, await prepareLocalRecovery(storage, items[2]));
+    expect(await storage.count("responses")).toBe(2);
+  });
+
+  it("keeps a string-keyed response with a numeric session owner unavailable for removal", async () => {
+    const storage = new MemoryAppStorage();
+    storage.seedLegacy("drill_sessions", { id: 42 } as never);
+    storage.seedLegacy("responses", { id: "linked", sessionId: 42 } as never);
+    storage.seedLegacy("responses", { id: "repairable" } as never);
+    const items = await diagnoseLocalRecovery(storage);
+    expect(items.every((item) => typeof item.recordId === "string")).toBe(true);
+    const linked = items.find((item) => item.recordId === "linked")!;
+    await expect(prepareLocalRecovery(storage, linked)).rejects.toThrow("stored key is invalid");
+    expect(items.filter((item) => !item.unavailableReason).map((item) => item.recordId)).toEqual(["repairable"]);
+  });
+
   it("diagnoses original values, archives them losslessly, and removes only one attempt's ownership closure", async () => {
     const { storage, session, responses, mistakes } = fixture();
     const before = await storage.getSnapshot(appStoreNames);

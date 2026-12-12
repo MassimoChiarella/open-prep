@@ -1,11 +1,29 @@
 import { assertStoredRecordBytes, isWellFormedUnicode, maxStoredStringLength, maxStoredCollectionItems, maxStoredRecordDepth, maxStoredPackDepth } from "@/lib/validation/inputLimits";
-import type { AppStorageReplacement, AppStoreName } from "@/lib/storage/appStorageTypes";
+import type { AppStorageReplacement, AppStoreName, RetryScheduleRecord } from "@/lib/storage/appStorageTypes";
 
 export interface StoredRecordIssue {
   storeName: AppStoreName;
   recordId: string;
   path: string;
   reason: string;
+}
+
+export function duplicateScheduleOwners(schedules: readonly RetryScheduleRecord[]) {
+  const seen = new Set<string>();
+  const duplicates = new Set<string>();
+  for (const { sourceId } of schedules) {
+    if (typeof sourceId !== "string" || !sourceId) continue;
+    if (seen.has(sourceId)) duplicates.add(sourceId);
+    seen.add(sourceId);
+  }
+  return duplicates;
+}
+
+export function duplicateScheduleIssue(recordId: string): StoredRecordIssue {
+  return {
+    storeName: "retry_schedules", recordId, path: "sourceId",
+    reason: "Multiple review schedules refer to the same mistake. Keep one schedule."
+  };
 }
 
 /** Inspect before JSON conversion, which would erase non-finite values and undefined. */
