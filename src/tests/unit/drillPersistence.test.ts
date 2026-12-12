@@ -402,6 +402,19 @@ describe("drill persistence", () => {
     ]);
   });
 
+  it("leaves the due date and both counters intact for an explicit Skip", async () => {
+    const storage = new MemoryAppStorage();
+    const mistake = mistakeNotebookRecord();
+    const schedule = createRetryScheduleRecord(mistake);
+    await storage.put("mistake_notebook", mistake);
+    await storage.put("retry_schedules", schedule);
+    const retry = createRetryCompletedSession(mistake, "", true);
+    await persistCompletedDrillSession({ ...retry, storage });
+    expect(await storage.getAll("mistake_notebook")).toEqual([mistake]);
+    expect(await storage.getAll("retry_schedules")).toEqual([schedule]);
+    expect(await storage.getAll("responses")).toMatchObject([{ skipped: true, rawInput: "" }]);
+  });
+
   it("keeps skipped review items scheduled without advancing attempts", async () => {
     const storage = new MemoryAppStorage();
     const mistake = mistakeNotebookRecord();
@@ -603,7 +616,7 @@ function createFiftyQuestionAllWrongSession() {
   };
 }
 
-function createRetryCompletedSession(mistake: MistakeNotebookRecord, rawInput: string) {
+function createRetryCompletedSession(mistake: MistakeNotebookRecord, rawInput: string, skipped?: true) {
   const created = createRetryMissedDrillSession([mistake], {
     questionCount: 1,
     sessionId: "retry-session",
@@ -613,6 +626,7 @@ function createRetryCompletedSession(mistake: MistakeNotebookRecord, rawInput: s
     session: created.session,
     question: created.questions[0],
     rawInput,
+    skipped,
     submittedAt: "2026-06-02T00:00:05.000Z",
     timeTakenSeconds: 5
   });

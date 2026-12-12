@@ -635,6 +635,7 @@ export function ActiveDrillSession({
       session,
       question: currentQuestion,
       rawInput: "",
+      skipped: true,
       selectedUnit: submittedUnit,
       timeTakenSeconds: elapsedSeconds(questionStartedAt, skippedAtMs)
     });

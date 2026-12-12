@@ -125,7 +125,8 @@ export async function persistCompletedDrillSession(options: PersistCompletedDril
     ...storedResponses.flatMap((response) => {
       const mistakeId = retryMistakeId(questionById.get(response.questionId));
 
-      return mistakeId === undefined
+      // A deliberate skip preserves the existing due date as well as both counters.
+      return mistakeId === undefined || response.skipped
         ? []
         : [{ mistakeId, outcome: response.isCorrect ? "correct" as const : "incorrect" as const, reviewedAt: response.submittedAt }];
     }),

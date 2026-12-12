@@ -211,6 +211,8 @@ export type ErrorType =
 
 export interface UserResponse {
   questionId: string;
+  /** A deliberate Skip, distinct from an expired timer with an empty response. */
+  skipped?: true;
   rawInput: string;
   normalizedValue?: number;
   selectedUnit?: UnitType;

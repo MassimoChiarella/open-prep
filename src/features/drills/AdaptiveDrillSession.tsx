@@ -92,6 +92,15 @@ export function LocalDrillSessionLoader({
             installedPacks
           );
 
+          if (mode === "retry_missed" || mode === "review_queue") {
+            // Scope drafts by the ordered review targets. A count alone can match a resolved set.
+            const targets = created.questions.flatMap((question) => {
+              const id = question.metadata?.variables?.mistakeId;
+              return typeof id === "string" ? [id] : [];
+            });
+            const pool = preference.mode === "built_in_only" ? undefined : buildQuestionPackPoolDraftScope(preference, installedPacks);
+            return { ...created, draftKeyScope: JSON.stringify([targets, pool]) };
+          }
           return preference.mode === "built_in_only"
             ? created
             : {

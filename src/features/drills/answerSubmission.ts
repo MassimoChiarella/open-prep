@@ -15,6 +15,7 @@ export interface SubmitAnswerInput {
   submittedAt?: string;
   selectedUnit?: UnitType;
   interviewMath?: InterviewMathSubmission;
+  skipped?: true;
   timedOut?: boolean;
 }
 
@@ -50,6 +51,7 @@ export function submitAnswer(input: SubmitAnswerInput): SubmitAnswerResult {
 
   const response: UserResponse = {
     questionId: input.question.id,
+    ...(input.skipped ? { skipped: true as const } : {}),
     rawInput: input.rawInput,
     normalizedValue: validation.normalizedUserValue,
     selectedUnit: input.selectedUnit,
@@ -72,6 +74,9 @@ export function submitAnswer(input: SubmitAnswerInput): SubmitAnswerResult {
 
 function validateSubmissionInput(input: SubmitAnswerInput): void {
   assertNumericInput(input.rawInput);
+  if (input.skipped && (input.rawInput !== "" || input.timedOut)) {
+    throw new Error("Only an unanswered, untimed-out submission can be skipped.");
+  }
   if (!input.session.questionIds.includes(input.question.id)) {
     throw new Error(`Question "${input.question.id}" does not belong to session "${input.session.id}".`);
   }
