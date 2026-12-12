@@ -27,6 +27,7 @@ it("focuses a new structure review without stealing focus when its save finishes
   await act(async () => { release(); });
   expect(back).toHaveFocus();
   fireEvent.click(screen.getByRole("button", { name: "Retry Case" }));
+  expect(document.getElementById("case-prompt-heading")).toHaveFocus();
   scoreStructure();
   await waitFor(() => expect(screen.getByRole("heading", { name: "Structure review" })).toHaveFocus());
 });

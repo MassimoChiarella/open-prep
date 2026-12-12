@@ -7,6 +7,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { badgeClass, buttonClass, cx, uiInputs, uiText } from "@/components/uiStyles";
 import { structuringPrompts } from "@/data/casePractice/structuringPrompts";
 import { usePracticeAttemptSave } from "@/features/case-practice/usePracticeAttemptSave";
+import { usePracticeHeading } from "@/features/case-practice/usePracticeHeading";
 import { useI18n } from "@/features/i18n/I18nProvider";
 import {
   scoreCaseStructure,
@@ -37,6 +38,7 @@ export function StructuringPractice({
   const { saveState, saveAttempt, retrySave, resetSave } = usePracticeAttemptSave(storageFactory);
   const startedAt = useRef(0);
   const prompt = prompts[promptIndex] ?? prompts[0];
+  const promptHeading = usePracticeHeading(result === null ? prompt?.id ?? null : null);
 
   useEffect(() => {
     startedAt.current = Date.now();
@@ -107,7 +109,7 @@ export function StructuringPractice({
 
         <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2 border-t border-ink/10 pt-5">
           <p className={cx(uiText.eyebrow, "min-w-0 text-xs text-teal [overflow-wrap:anywhere]")}>{prompt.industry}</p>
-          <h2 className={uiText.sectionTitle} id="case-prompt-heading">
+          <h2 className={uiText.sectionTitle} id="case-prompt-heading" ref={promptHeading} tabIndex={-1}>
             {prompt.title}
           </h2>
           <p className={cx(uiText.bodyStrong, "min-w-0 [overflow-wrap:anywhere]")}>{prompt.situation}</p>
@@ -268,8 +270,7 @@ function StructuringResult({
   startPrompt: (index: number) => void;
 }) {
   const { formatNumber, t } = useI18n();
-  const resultHeading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => { resultHeading.current?.focus(); }, []);
+  const resultHeading = usePracticeHeading();
   return (
     <section aria-labelledby="structuring-result-heading" className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-6 border-t border-ink/10 pt-8">
       <div

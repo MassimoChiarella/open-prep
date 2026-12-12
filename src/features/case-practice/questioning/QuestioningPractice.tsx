@@ -8,6 +8,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { badgeClass, buttonClass, cx, uiInputs, uiText } from "@/components/uiStyles";
 import { questioningPrompts } from "@/data/casePractice/questioningPrompts";
 import { usePracticeAttemptSave } from "@/features/case-practice/usePracticeAttemptSave";
+import { usePracticeHeading } from "@/features/case-practice/usePracticeHeading";
 import {
   isCompleteCaseQuestion,
   scoreCaseQuestioning,
@@ -41,6 +42,7 @@ export function QuestioningPractice({
   const startedAt = useRef(0);
   const nextQuestionNumber = useRef((prompts[0]?.minimumQuestions ?? 0) + 1);
   const prompt = prompts[promptIndex] ?? prompts[0];
+  const promptHeading = usePracticeHeading(result === null ? prompt?.id ?? null : null);
 
   useEffect(() => {
     startedAt.current = Date.now();
@@ -159,7 +161,7 @@ export function QuestioningPractice({
               {prompt.mode === "clarifying" ? t("Clarifying") : t("Diagnostic")}
             </span>
           </div>
-          <h2 className={uiText.sectionTitle} dir="auto" id="questioning-prompt-heading" lang={prompt.language}>{prompt.title}</h2>
+          <h2 className={uiText.sectionTitle} dir="auto" id="questioning-prompt-heading" lang={prompt.language} ref={promptHeading} tabIndex={-1}>{prompt.title}</h2>
           <p className={cx(uiText.bodyStrong, "min-w-0 [overflow-wrap:anywhere]")} dir="auto" lang={prompt.language}>{prompt.situation}</p>
           <p className={cx(uiText.body, "min-w-0")}>
             <strong className="text-ink">{t("Your task:")}</strong>{" "}
@@ -348,6 +350,7 @@ function QuestioningResult({
   startPrompt: (index: number) => void;
 }) {
   const { formatNumber, formatPercent, t } = useI18n();
+  const resultHeading = usePracticeHeading();
   const intentById = new Map(prompt.intents.map((intent) => [intent.id, intent]));
   const conceptById = new Map(prompt.concepts.map((concept) => [concept.id, concept]));
 
@@ -362,7 +365,7 @@ function QuestioningResult({
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <p className={cx(uiText.eyebrow, "text-xs text-teal")}>{t("Completed")}</p>
-            <h2 className={uiText.sectionTitle} id="questioning-result-heading">{t("Question review")}</h2>
+            <h2 className={uiText.sectionTitle} id="questioning-result-heading" ref={resultHeading} tabIndex={-1}>{t("Question review")}</h2>
           </div>
           <p aria-live="polite" className={uiText.metric}>
             {formatNumber(result.totalScore)} / {formatNumber(result.maxScore)}

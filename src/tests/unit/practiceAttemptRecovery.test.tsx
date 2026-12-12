@@ -16,6 +16,40 @@ import { MemoryAppStorage } from "@/tests/unit/memoryAppStorage";
 afterEach(() => vi.restoreAllMocks());
 
 describe("completed practice save recovery", () => {
+  it("keeps a rejected check and its original lesson available after navigation", async () => {
+    const storage = new MemoryAppStorage();
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    const writes = vi.spyOn(storage, "put").mockImplementationOnce(async () => {
+      await pending;
+      throw new Error("Quota exceeded");
+    });
+    render(<ConceptLessonsView lessons={conceptLessons} storageFactory={() => storage} />);
+    await act(async () => {});
+    const question = conceptLessons[0].knowledgeCheck;
+    const correct = question.options.find((option) => option.id === question.correctOptionId)!;
+    fireEvent.click(screen.getByRole("radio", { name: correct.label }));
+    fireEvent.click(screen.getByRole("button", { name: "Check Answer" }));
+    fireEvent.click(screen.getByRole("button", { name: "Next Lesson" }));
+    expect(screen.getByRole("heading", { name: conceptLessons[1].title })).toHaveFocus();
+    await act(async () => release());
+    expect(screen.getByRole("button", { name: "Retry Save" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Previous Lesson" }));
+    expect(screen.getByRole("radio", { name: correct.label })).toBeChecked();
+    fireEvent.click(screen.getByRole("button", { name: "Retry Save" }));
+    await screen.findByText("This knowledge check was saved on this device.");
+    expect(writes.mock.calls[1]).toEqual(writes.mock.calls[0]);
+    expect(storage.peekAll("practice_records")).toEqual([expect.objectContaining({ itemId: conceptLessons[0].id })]);
+  });
+
+  it("does not present an initial mastery read failure as a successful save", async () => {
+    const storage = new MemoryAppStorage();
+    vi.spyOn(storage, "queryPracticeRecords").mockRejectedValueOnce(new Error("Unavailable"));
+    render(<ConceptLessonsView lessons={conceptLessons} storageFactory={() => storage} />);
+    await screen.findByText("Saved lesson progress could not be loaded on this device.");
+    expect(screen.queryByText("Saved on this device")).not.toBeInTheDocument();
+  });
+
   it.each([false, true])("updates lesson mastery after navigating during an acknowledged save (retry=%s)", async (retry) => {
     const storage = new MemoryAppStorage();
     let release!: () => void;

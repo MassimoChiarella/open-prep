@@ -41,7 +41,7 @@ describe("QuestioningPractice", () => {
     fireEvent.change(inputs[2], { target: { value: "Did delivery and warehouse costs per order rise?" } });
     fireEvent.click(screen.getByRole("button", { name: "Score Questions" }));
 
-    expect(await screen.findByRole("heading", { name: "Question review" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Question review" })).toHaveFocus();
     expect(screen.getByText("Not scored")).toBeInTheDocument();
     expect(screen.getByText(prompt.intents[0].referenceQuestions[0])).toHaveClass(
       "min-w-0",
@@ -55,6 +55,8 @@ describe("QuestioningPractice", () => {
         module: "questioning"
       })
     ]));
+    fireEvent.click(screen.getByRole("button", { name: "Next Case" }));
+    expect(screen.getByRole("heading", { name: prompt.title })).toHaveFocus();
   });
 
   it("makes ranking optional and reorders questions with accessible controls", () => {

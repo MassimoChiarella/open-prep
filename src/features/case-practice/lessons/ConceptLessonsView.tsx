@@ -1,10 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { EmptyState } from "@/components/EmptyState";
 import { LocalSaveNotice } from "@/components/LocalSaveNotice";
 import { PageHeader } from "@/components/PageHeader";
+import { useUnsavedNavigationGuard } from "@/components/useUnsavedChangesGuard";
 import {
   badgeClass,
   buttonClass,
@@ -12,9 +13,9 @@ import {
   statusMessageClass,
   uiText
 } from "@/components/uiStyles";
-import { loadPracticeAttempts } from "@/features/case-practice/practiceRecords";
+import { loadPracticeAttempts, savePracticeAttempt } from "@/features/case-practice/practiceRecords";
+import { usePracticeHeading } from "@/features/case-practice/usePracticeHeading";
 import type { PracticeAttemptRecord } from "@/features/case-practice/practiceTypes";
-import { usePracticeAttemptSave } from "@/features/case-practice/usePracticeAttemptSave";
 import {
   scoreConceptKnowledgeCheck,
   type ConceptCheckScore,
@@ -29,6 +30,13 @@ interface ConceptLessonsViewProps {
   backHref?: string;
   lessons: readonly ConceptLesson[];
   storageFactory?: () => AppStorage;
+}
+
+interface LessonCheck {
+  answerId: string;
+  attempt: Omit<PracticeAttemptRecord, "id" | "kind">;
+  result: ConceptCheckScore;
+  status: "saving" | "error" | "saved";
 }
 
 const topicLabels: Record<ConceptLessonTopic, string> = {
@@ -47,19 +55,27 @@ export function ConceptLessonsView({
 }: ConceptLessonsViewProps) {
   const { formatNumber, t } = useI18n();
   const [activeLessonId, setActiveLessonId] = useState(() => lessons[0]?.id ?? "");
-  const [answerId, setAnswerId] = useState<string>();
-  const [result, setResult] = useState<ConceptCheckScore>();
+  const [draftAnswer, setDraftAnswer] = useState<string>();
+  const [checks, setChecks] = useState(() => new Map<string, LessonCheck>());
+  const check = checks.get(activeLessonId);
+  const answerId = check?.answerId ?? draftAnswer;
+  const result = check?.result;
+  const saveStatus = check?.status;
+  const failedChecks = Array.from(checks.values()).filter((item) => item.status === "error");
+  useUnsavedNavigationGuard({
+    isDirty: failedChecks.length > 0 || Array.from(checks.values()).some((item) => item.status === "saving"),
+    message: failedChecks.length > 0
+      ? t("Leave this active session? Some recent progress could not be saved on this device.")
+      : t("Leave this active session? A local save is still pending.")
+  });
   const [loadError, setLoadError] = useState<string>();
   const [masteredLessonIds, setMasteredLessonIds] = useState<ReadonlySet<string>>(
     () => new Set()
   );
-  const recordMastery = useCallback((attempt: Omit<PracticeAttemptRecord, "id" | "kind">) => {
-    if (attempt.score === attempt.maxScore) setMasteredLessonIds((current) => new Set(current).add(attempt.itemId));
-  }, []);
-  const { saveState: saveStatus, saveAttempt, retrySave, resetSave } = usePracticeAttemptSave(storageFactory, recordMastery);
   const saveMessage = saveStatus === "saved" ? t("This knowledge check was saved on this device.")
     : saveStatus === "error" ? t("This result could not be saved on this device.") : loadError;
   const startedAtRef = useRef(new Date().toISOString());
+  const lessonHeading = usePracticeHeading(activeLessonId);
   const activeLessonIndex = lessons.findIndex((lesson) => lesson.id === activeLessonId);
   const activeLesson = lessons[activeLessonIndex];
   const masteredCount = useMemo(
@@ -101,33 +117,53 @@ export function ConceptLessonsView({
   }, [storageFactory, t]);
 
   function openLesson(lessonId: string) {
+    if (lessonId === activeLessonId) return;
     setActiveLessonId(lessonId);
-    setAnswerId(undefined);
-    setResult(undefined);
-    resetSave();
-    setLoadError(undefined);
+    setDraftAnswer(undefined);
     startedAtRef.current = new Date().toISOString();
   }
 
+  // The write belongs to the checked lesson even if the reader moves on before it settles.
+  async function persistCheck(submission: LessonCheck) {
+    const { attempt } = submission;
+    const update = (status: LessonCheck["status"]) =>
+      setChecks((current) => new Map(current).set(attempt.itemId, { ...submission, status }));
+    update("saving");
+    let storage: AppStorage | undefined;
+    try {
+      storage = storageFactory();
+      await savePracticeAttempt(storage, attempt);
+      update("saved");
+      if (attempt.score === attempt.maxScore) {
+        setMasteredLessonIds((current) => new Set(current).add(attempt.itemId));
+      }
+    } catch {
+      update("error");
+    } finally {
+      storage?.close();
+    }
+  }
+
   async function submitCheck() {
-    if (activeLesson === undefined || answerId === undefined || saveStatus === "saving") {
+    if (activeLesson === undefined || answerId === undefined || saveStatus === "saving" || saveStatus === "error") {
       return;
     }
 
     const nextResult = scoreConceptKnowledgeCheck(activeLesson.knowledgeCheck, answerId);
     const completedAt = new Date().toISOString();
-    setResult(nextResult);
     setLoadError(undefined);
-    await saveAttempt({
-      completedAt,
-      durationSeconds: Math.max(
-        0,
-        Math.round((Date.parse(completedAt) - Date.parse(startedAtRef.current)) / 1000)
-      ),
-      itemId: activeLesson.id,
-      maxScore: nextResult.maxScore,
-      module: "lessons",
-      score: nextResult.score
+    await persistCheck({
+      answerId,
+      result: nextResult,
+      status: "saving",
+      attempt: {
+        completedAt,
+        durationSeconds: Math.max(0, Math.round((Date.parse(completedAt) - Date.parse(startedAtRef.current)) / 1000)),
+        itemId: activeLesson.id,
+        maxScore: nextResult.maxScore,
+        module: "lessons",
+        score: nextResult.score
+      }
     });
   }
 
@@ -189,6 +225,16 @@ export function ConceptLessonsView({
         />
       </section>
 
+      {failedChecks.filter(({ attempt }) => attempt.itemId !== activeLessonId).map((failure) => (
+        <div className="grid gap-2 [overflow-wrap:anywhere]" key={failure.attempt.itemId} role="alert">
+          <bdi dir="auto">{lessons.find((lesson) => lesson.id === failure.attempt.itemId)?.title}</bdi>
+          <p>{t("This result could not be saved on this device.")}</p>
+          <button className={buttonClass("primary")} onClick={() => void persistCheck(failure)} type="button">
+            {t("Retry Save")}
+          </button>
+        </div>
+      ))}
+
       <div className="grid min-w-0 gap-6 lg:grid-cols-[18rem_minmax(0,1fr)]">
         <nav
           aria-label={t("Lesson progression")}
@@ -235,7 +281,7 @@ export function ConceptLessonsView({
                 })}
               </span>
             </div>
-            <h2 className="min-w-0 text-2xl font-semibold text-ink [overflow-wrap:anywhere]">{activeLesson.title}</h2>
+            <h2 className="min-w-0 scroll-mt-4 text-2xl font-semibold text-ink [overflow-wrap:anywhere]" ref={lessonHeading} tabIndex={-1}>{activeLesson.title}</h2>
             <p className={cx(uiText.pageDescription, "min-w-0 [overflow-wrap:anywhere]")}>{activeLesson.objective}</p>
           </header>
 
@@ -285,7 +331,7 @@ export function ConceptLessonsView({
               void submitCheck();
             }}
           >
-            <fieldset className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+            <fieldset className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4" disabled={saveStatus === "saving"}>
               <legend className={uiText.sectionTitle}>{t("Knowledge Check")}</legend>
               <p className={cx(uiText.bodyStrong, "min-w-0 [overflow-wrap:anywhere]")}>{activeLesson.knowledgeCheck.prompt}</p>
               <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2">
@@ -304,9 +350,13 @@ export function ConceptLessonsView({
                       className="h-4 w-4 shrink-0 accent-teal"
                       name={`lesson-check-${activeLesson.id}`}
                       onChange={() => {
-                        setAnswerId(option.id);
-                        setResult(undefined);
-                        resetSave();
+                        if (saveStatus === "error" && !window.confirm(t("Continue without saving this answer? You will lose the option to retry saving it."))) return;
+                        setDraftAnswer(option.id);
+                        setChecks((current) => {
+                          const next = new Map(current);
+                          next.delete(activeLessonId);
+                          return next;
+                        });
                         setLoadError(undefined);
                       }}
                       type="radio"
@@ -326,8 +376,8 @@ export function ConceptLessonsView({
               {saveStatus === "saving" ? t("Saving...") : result === undefined ? t("Check Answer") : t("Check Again")}
             </button>
 
-            {saveStatus === "error" ? (
-              <button className={buttonClass("primary")} onClick={() => void retrySave()} type="button">{t("Retry Save")}</button>
+            {check?.status === "error" ? (
+              <button className={buttonClass("primary")} onClick={() => void persistCheck(check)} type="button">{t("Retry Save")}</button>
             ) : null}
 
             {result !== undefined ? (
@@ -344,8 +394,8 @@ export function ConceptLessonsView({
             {saveMessage !== undefined ? (
               <LocalSaveNotice
                 detail={saveMessage}
-                label={saveStatus === "error" ? t("Local save") : t("Saved on this device")}
-                tone={saveStatus === "error" || loadError !== undefined ? "error" : "success"}
+                label={saveStatus === "saved" ? t("Saved on this device") : t("Local save")}
+                tone={saveStatus === "saved" ? "success" : "error"}
               />
             ) : null}
           </form>
