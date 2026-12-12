@@ -3,6 +3,29 @@ import { expect, test, type Page } from "@playwright/test";
 import type { PracticeRecord } from "../../features/case-practice/practiceTypes";
 import { appDatabaseName, appDatabaseVersion } from "../../lib/storage/appStorageTypes";
 
+test("full-case browser Back keeps unsaved text on cancel and leaves on acceptance", async ({ page }) => {
+  await page.goto("/case-practice/");
+  await page.getByRole("link", { name: /Full Case/ }).first().click();
+  const question = page.getByRole("textbox", { name: "Question 1", exact: true });
+  const text = "What is the annual revenue target?";
+  await question.fill(text);
+  for (const accept of [false, true]) {
+    const prompt = page.waitForEvent("dialog");
+    const navigation = page.evaluate(() => history.back());
+    const dialog = await prompt;
+    expect(dialog.message()).toContain("Private draft saving is off");
+    if (accept) await dialog.accept();
+    else {
+      await dialog.dismiss();
+      await expect(page).toHaveURL(/\/case-practice\/simulation\/?$/);
+      await expect(question).toHaveValue(text);
+    }
+    await navigation;
+  }
+  await expect(page).toHaveURL(/\/case-practice\/?$/);
+  expect(await readPracticeRecords(page)).toEqual([]);
+});
+
 for (const exit of ["header", "navigation"] as const) {
   test(`full-case ${exit} exit protects unconsented work and follows an accepted destination`, { tag: "@browser-smoke" }, async ({ page }) => {
     await page.goto("/case-practice/simulation");

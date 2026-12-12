@@ -74,6 +74,7 @@ export function FitPracticeView({
   const [activeDurationSeconds, setActiveDurationSeconds] = useState<number | null>();
   const [activePrompt, setActivePrompt] = useState<FitPracticePrompt>();
   const [phase, setPhase] = useState<RehearsalPhase>("idle");
+  const storyLocked = phase === "running" || storyStatus === "saving";
   const [completedCriteria, setCompletedCriteria] = useState<FitReviewCriterionId[]>([]);
   const { saveState: reviewStatus, saveAttempt, retrySave, resetSave } = usePracticeAttemptSave(storageFactory);
   const elapsedSecondsRef = useRef(0);
@@ -191,7 +192,7 @@ export function FitPracticeView({
 
   async function handleSaveStory(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (storyStatus === "saving" || !validateCurrentDraft()) return;
+    if (storyLocked || !validateCurrentDraft()) return;
 
     setStoryStatus("saving");
     let storage: AppStorage | undefined;
@@ -223,7 +224,7 @@ export function FitPracticeView({
   }
 
   function rehearseWithoutSaving() {
-    if (!validateCurrentDraft()) return;
+    if (storyLocked || !validateCurrentDraft()) return;
 
     setUnsavedStory({ ...draft });
     setSelectedStoryId(unsavedStoryId);
@@ -248,6 +249,10 @@ export function FitPracticeView({
   }
 
   function editStory(story: FitStoryRecord) {
+    const original = stories.find((record) => record.id === editingStoryId) ?? createEmptyDraft();
+    const changed = (Object.keys(draft) as Array<keyof FitStoryDraft>).some((key) => draft[key] !== original[key]);
+    if (changed && !window.confirm(t("Discard this draft? Your unsaved changes will be lost."))) return;
+    if (unsavedStory !== undefined) cancelStoryDraft();
     setEditingStoryId(story.id);
     editingStoryToken.current = storyTokens.current.get(story.id);
     setDraft({
@@ -309,15 +314,10 @@ export function FitPracticeView({
   }
 
   function chooseStory(storyId: string) {
-    if (storyStatus === "saving") return;
+    if (storyLocked) return;
     const story = storyId === unsavedStoryId
       ? unsavedStory
       : stories.find((candidate) => candidate.id === storyId);
-
-    if (storyId !== unsavedStoryId && unsavedStory !== undefined) {
-      setUnsavedStory(undefined);
-      if (editingStoryId === undefined) setDraft(createEmptyDraft());
-    }
 
     setSelectedStoryId(storyId);
     setSelectedPromptId(story === undefined ? "" : firstPromptId(prompts, story.competency));
@@ -427,6 +427,7 @@ export function FitPracticeView({
           onChange={handleStoryChange}
           onRehearseWithoutSaving={rehearseWithoutSaving}
           onSubmit={handleSaveStory}
+          running={phase === "running"}
           saving={storyStatus === "saving"}
         />
 
@@ -451,13 +452,13 @@ export function FitPracticeView({
                       <h4 className="mt-2 font-semibold text-ink [overflow-wrap:anywhere]" dir="auto">{story.title}</h4>
                     </div>
                     <div className="flex flex-wrap gap-2">
-                      <button className={buttonClass("secondary", "px-3")} disabled={storyStatus === "saving"} onClick={() => editStory(story)} type="button">
+                      <button className={buttonClass("secondary", "px-3")} disabled={storyLocked} onClick={() => editStory(story)} type="button">
                         {t("Edit")}
                       </button>
-                      <button className={buttonClass("secondary", "px-3")} disabled={storyStatus === "saving"} onClick={() => chooseStory(story.id)} type="button">
+                      <button className={buttonClass("secondary", "px-3")} disabled={storyLocked} onClick={() => chooseStory(story.id)} type="button">
                         {t("Rehearse")}
                       </button>
-                      <button className={buttonClass("danger", "px-3")} disabled={storyStatus === "saving"} onClick={() => void removeStory(story)} type="button">
+                      <button className={buttonClass("danger", "px-3")} disabled={storyLocked} onClick={() => void removeStory(story)} type="button">
                         {t("Delete")}
                       </button>
                     </div>
@@ -486,7 +487,7 @@ export function FitPracticeView({
           <Field label={t("Story")}>
             <select
               className={uiInputs.base}
-              disabled={storyStatus === "saving" || phase === "running" || (stories.length === 0 && unsavedStory === undefined)}
+              disabled={storyLocked || (stories.length === 0 && unsavedStory === undefined)}
               onChange={(event) => chooseStory(event.currentTarget.value)}
               value={selectedStoryId}
             >
@@ -676,6 +677,7 @@ function StoryForm({
   onChange,
   onRehearseWithoutSaving,
   onSubmit,
+  running,
   saving
 }: {
   draft: FitStoryDraft;
@@ -686,6 +688,7 @@ function StoryForm({
   onChange(update: Partial<FitStoryDraft>): void;
   onRehearseWithoutSaving(): void;
   onSubmit(event: FormEvent<HTMLFormElement>): void;
+  running: boolean;
   saving: boolean;
 }) {
   const { t } = useI18n();
@@ -695,7 +698,7 @@ function StoryForm({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h3 className={uiText.sectionTitle}>{editing ? t("Edit story") : t("Add a story")}</h3>
           {editing || ephemeral ? (
-            <button className={buttonClass("secondary", "px-3")} onClick={onCancel} type="button">
+            <button className={buttonClass("secondary", "px-3")} disabled={running} onClick={onCancel} type="button">
               {t("Cancel")}
             </button>
           ) : null}
@@ -754,12 +757,12 @@ function StoryForm({
         </p>
 
         <div className="flex flex-wrap gap-3">
-          <button className={buttonClass("primary")} disabled={saving} type="submit">
+          <button className={buttonClass("primary")} disabled={saving || running} type="submit">
             {saving ? t("Saving...") : editing ? t("Update Story") : t("Save Story")}
           </button>
           <button
             className={buttonClass("secondary")}
-            disabled={saving}
+            disabled={saving || running}
             onClick={onRehearseWithoutSaving}
             type="button"
           >

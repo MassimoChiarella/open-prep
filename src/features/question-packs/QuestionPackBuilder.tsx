@@ -11,7 +11,7 @@ import {
   unitPreferenceOptions
 } from "@/features/drills/drillSettingsOptions";
 import { questionPackMaxQuestions } from "@/features/question-packs/questionPack";
-import { useUnsavedChangesGuard } from "@/features/question-packs/useUnsavedChangesGuard";
+import { useUnsavedChangesGuard } from "@/components/useUnsavedChangesGuard";
 import type { Difficulty, RoundingRule, SkillCategory, SkillTag, UnitType } from "@/lib/domain";
 
 interface QuestionPackBuilderProps {

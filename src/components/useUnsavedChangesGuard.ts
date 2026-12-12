@@ -2,45 +2,14 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-const activeGuards = new Map<symbol, string>();
-let mountedGuardCount = 0;
+const activeGuards = new Map<symbol, { message: string; interceptLinks: boolean }>();
 let guardedHistoryEntry: { href: string; state: unknown } | undefined;
 let skipBeforeUnload = false;
 let skipBeforeUnloadReset: number | undefined;
 
 export function useUnsavedChangesGuard(message: string) {
-  const guardId = useRef(Symbol("unsaved-builder"));
   const [isDirty, setIsDirty] = useState(false);
-
-  useEffect(() => {
-    const id = guardId.current;
-    mountedGuardCount += 1;
-    if (mountedGuardCount === 1) {
-      window.addEventListener("beforeunload", preventUnload);
-      document.addEventListener("click", confirmSameOriginNavigation, true);
-      window.addEventListener("popstate", confirmHistoryNavigation, true);
-    }
-
-    return () => {
-      deactivateGuard(id);
-      mountedGuardCount -= 1;
-      if (mountedGuardCount === 0) {
-        window.removeEventListener("beforeunload", preventUnload);
-        document.removeEventListener("click", confirmSameOriginNavigation, true);
-        window.removeEventListener("popstate", confirmHistoryNavigation, true);
-      }
-    };
-  }, []);
-
-  useEffect(() => {
-    const id = guardId.current;
-    if (isDirty) activateGuard(id, message);
-    else deactivateGuard(id);
-
-    return () => {
-      deactivateGuard(id);
-    };
-  }, [isDirty, message]);
+  useUnsavedNavigationGuard({ message, isDirty });
 
   return {
     clearDirty: useCallback(() => setIsDirty(false), []),
@@ -49,22 +18,39 @@ export function useUnsavedChangesGuard(message: string) {
   };
 }
 
+export function useUnsavedNavigationGuard({ message, isDirty, interceptLinks = true }: {
+  message: string;
+  isDirty: boolean;
+  interceptLinks?: boolean;
+}) {
+  const guardId = useRef(Symbol("unsaved-work"));
+  useEffect(() => {
+    if (!isDirty) return;
+    const id = guardId.current;
+    if (activeGuards.size === 0) {
+      guardedHistoryEntry = { href: window.location.href, state: window.history.state };
+      window.addEventListener("beforeunload", preventUnload);
+      document.addEventListener("click", confirmSameOriginNavigation, true);
+      window.addEventListener("popstate", confirmHistoryNavigation, true);
+    }
+    activeGuards.set(id, { message, interceptLinks });
+
+    return () => {
+      activeGuards.delete(id);
+      if (activeGuards.size === 0) {
+        guardedHistoryEntry = undefined;
+        window.removeEventListener("beforeunload", preventUnload);
+        document.removeEventListener("click", confirmSameOriginNavigation, true);
+        window.removeEventListener("popstate", confirmHistoryNavigation, true);
+      }
+    };
+  }, [isDirty, message, interceptLinks]);
+}
+
 function preventUnload(event: BeforeUnloadEvent): void {
   if (activeGuards.size === 0 || skipBeforeUnload) return;
   event.preventDefault();
   event.returnValue = "";
-}
-
-function activateGuard(id: symbol, message: string): void {
-  if (activeGuards.size === 0) {
-    guardedHistoryEntry = { href: window.location.href, state: window.history.state };
-  }
-  activeGuards.set(id, message);
-}
-
-function deactivateGuard(id: symbol): void {
-  activeGuards.delete(id);
-  if (activeGuards.size === 0) guardedHistoryEntry = undefined;
 }
 
 function allowConfirmedNavigation(): void {
@@ -107,7 +93,7 @@ function confirmSameOriginNavigation(event: MouseEvent): void {
     return;
   }
 
-  const message = activeGuards.values().next().value;
+  const message = Array.from(activeGuards.values()).find((guard) => guard.interceptLinks)?.message;
   if (message === undefined) return;
   if (window.confirm(message)) {
     allowConfirmedNavigation();
@@ -119,7 +105,7 @@ function confirmSameOriginNavigation(event: MouseEvent): void {
 }
 
 function confirmHistoryNavigation(event: PopStateEvent): void {
-  const message = activeGuards.values().next().value;
+  const message = activeGuards.values().next().value?.message;
   if (message === undefined) return;
   if (window.confirm(message)) {
     allowConfirmedNavigation();

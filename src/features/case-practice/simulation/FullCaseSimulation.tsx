@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { LocalSaveNotice } from "@/components/LocalSaveNotice";
 import { confirmFocusedTaskExit } from "@/components/confirmFocusedTaskExit";
+import { useUnsavedNavigationGuard } from "@/components/useUnsavedChangesGuard";
 import { PageHeader } from "@/components/PageHeader";
 import { buttonClass, cx, uiInputs, uiText } from "@/components/uiStyles";
 import {
@@ -125,6 +126,16 @@ function FullCaseSession({
     else if (draftStatus === "saved") exitMessage = "Leave this case? Your private draft is saved on this device.";
     else if (draftStatus === "error" || draftStatus === "conflict") exitMessage = "Leave this active session? Some recent progress could not be saved on this device.";
   }
+
+  const hasAnswers = stage > 0 || questions.some((question) => question.text !== "") || hypothesisId !== "" || branchIds.length > 0;
+  useUnsavedNavigationGuard({
+    message: t(exitMessage),
+    // Both links already call confirmFocusedTaskExit. Guard browser history and reload here.
+    interceptLinks: false,
+    isDirty: result === undefined
+      ? hasAnswers && (!draftEnabled || draftStatus !== "saved" || draftDeleting)
+      : saveState !== "saved"
+  });
 
   useEffect(() => {
     let cancelled = false;

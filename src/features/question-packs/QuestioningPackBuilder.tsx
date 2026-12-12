@@ -4,7 +4,7 @@ import { type FormEvent, useRef, useState } from "react";
 
 import { buttonClass, uiInputs, uiText } from "@/components/uiStyles";
 import { useI18n } from "@/features/i18n/I18nProvider";
-import { useUnsavedChangesGuard } from "@/features/question-packs/useUnsavedChangesGuard";
+import { useUnsavedChangesGuard } from "@/components/useUnsavedChangesGuard";
 
 interface QuestioningPackBuilderProps {
   onDraftChange?(): void;

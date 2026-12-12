@@ -12,6 +12,28 @@ afterEach(() => {
 });
 
 describe("FitPracticeView", () => {
+  it("locks every story switch while timing and keeps draft prose when returning to saved stories", async () => {
+    const storage = new MemoryAppStorage();
+    await seedStory(storage);
+    render(<FitPracticeView storageFactory={() => storage} />);
+    const rehearse = await screen.findByRole("button", { name: "Rehearse" });
+    fillStoryDraft("Private unsaved story");
+    fireEvent.click(screen.getByRole("button", { name: "Rehearse Without Saving" }));
+    fireEvent.click(screen.getByRole("button", { name: "Start Rehearsal" }));
+    expect(rehearse).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Edit" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Rehearse Without Saving" })).toBeDisabled();
+    fireEvent.click(rehearse);
+    fireEvent.click(screen.getByRole("button", { name: "Finish Rehearsal" }));
+    fireEvent.click(rehearse);
+    expect(screen.getByLabelText("Story title")).toHaveValue("Private unsaved story");
+    expect(screen.getByRole("option", { name: "Unsaved rehearsal draft" })).toBeInTheDocument();
+    vi.spyOn(window, "confirm").mockReturnValue(false);
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    expect(screen.getByLabelText("Story title")).toHaveValue("Private unsaved story");
+    expect(storage.peekAll("practice_records")).toHaveLength(1);
+  });
+
   it("keeps each story textarea focused throughout typing", async () => {
     const storage = new MemoryAppStorage();
     render(<FitPracticeView storageFactory={() => storage} />);
