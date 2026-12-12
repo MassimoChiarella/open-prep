@@ -108,6 +108,15 @@ const roundingRuleLabels: Record<RoundingRule, string> = {
   nearest_whole: "Nearest whole number"
 };
 
+function resumeSession(draft: DrillSession, questions: Question[]): DrillSession {
+  if (draft.score !== undefined || !isDrillSessionComplete(draft)) return draft;
+  return completeDrillSession({
+    session: draft,
+    questions,
+    endedAt: draft.responses.at(-1)?.submittedAt
+  });
+}
+
 export function ActiveDrillSession({
   benchmarkId,
   draftKeyScope,
@@ -392,13 +401,7 @@ export function ActiveDrillSession({
         }
         const readyAt = Date.now();
         if (draft !== undefined) {
-          setSession(isDrillSessionComplete(draft.session)
-            ? completeDrillSession({
-                session: draft.session,
-                questions: draft.questions,
-                endedAt: draft.session.responses.at(-1)?.submittedAt
-              })
-            : draft.session);
+          setSession(resumeSession(draft.session, draft.questions));
           setQuestionQueue(draft.questions);
           setQuestionStartedAt(Number.isFinite(draft.questionStartedAtMs) ? draft.questionStartedAtMs! : readyAt);
         } else {
@@ -455,7 +458,7 @@ export function ActiveDrillSession({
         }
       })
       .catch(flagWriteFailure);
-  }, [draftKey, draftLoaded, feedback?.recorded, flagWriteFailure, questionStartedAt, questionQueue, session, storageFactory, writeConflict]);
+  }, [draftKey, draftLoaded, feedback?.recorded, flagWriteFailure, questionStartedAt, questionQueue, saveAttempt, session, storageFactory, writeConflict]);
 
   useEffect(() => {
     if (!draftLoaded || writeConflict || writeToken.current === undefined || completedSession?.score === undefined || completedSummary === undefined) {
@@ -488,6 +491,7 @@ export function ActiveDrillSession({
             });
             // The transaction is acknowledged before optional personal-best presentation work.
             persistedSessionIds.current.add(completedSession.id);
+            setDraftSaveFailed(false);
             setSaveStatus("saved");
             const sourceIds = [completedSession.id];
 
@@ -727,7 +731,7 @@ export function ActiveDrillSession({
         setSession((current) => ({ ...current, id }));
         setSaveStatus("idle");
       } else if (saved.session !== undefined) {
-        setSession(saved.session);
+        setSession(resumeSession(saved.session, saved.session.questions!));
         setQuestionQueue(saved.session.questions!);
         setFeedback(undefined);
         setAnswer("");
@@ -863,6 +867,15 @@ export function ActiveDrillSession({
       />
 
       {conflictNotice}
+      {draftSaveFailed && !writeConflict ? (
+        <div className="grid justify-items-start gap-2 border border-coral p-4" role="alert">
+          <p>{t("Could not save this session on this device.")}</p>
+          <button className="min-h-11 rounded-md border border-ink px-3 font-semibold" type="button"
+            onClick={() => setSaveAttempt((attempt) => attempt + 1)}>
+            {t("Retry Save")}
+          </button>
+        </div>
+      ) : null}
       {draftLoadError !== undefined ? (
         <section className="grid justify-items-start gap-3 border border-coral bg-paper p-4" role="alert">
           <p>{t(draftLoadError === "conflict"

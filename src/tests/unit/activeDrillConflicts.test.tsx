@@ -5,6 +5,26 @@ import { createDrillSession } from "@/features/drills/sessionFactory";
 import { MemoryAppStorage } from "@/tests/unit/memoryAppStorage";
 
 describe("conflicting drill views", () => {
+  it("finalizes a winning instant draft still on the last feedback screen", async () => {
+    const storage = new MemoryAppStorage();
+    const created = createDrillSession({ seed: "instant-conflict", settings: {
+      questionCount: 1, tags: ["addition"], feedbackMode: "instant", timeMode: "untimed"
+    } });
+    const open = () => within(render(<ActiveDrillSession initialSession={created.session} questions={created.questions} storageFactory={() => storage} />).container);
+    const left = open();
+    await waitFor(async () => expect((await storage.getDrillSession(created.session.id)).token.revision).toBe(1));
+    const right = open();
+    await waitFor(async () => expect((await storage.getDrillSession(created.session.id)).token.revision).toBe(2));
+    for (const [view, value] of [[right, "111"], [left, "222"]] as const) {
+      fireEvent.change(view.getByLabelText("Answer"), { target: { value } });
+      await act(async () => fireEvent.click(view.getByRole("button", { name: "Submit" })));
+    }
+    fireEvent.click(await left.findByRole("button", { name: "View saved attempt" }));
+    expect(await left.findByText("Session saved on this device.")).toBeInTheDocument();
+    expect(await storage.getAll("responses")).toMatchObject([{ rawInput: "111" }]);
+    expect(await storage.getAll("drill_sessions")).toHaveLength(1);
+  });
+
   it.each(["View saved attempt", "Keep my answers as a separate attempt"])("preserves the winning completion and supports %s", async (action) => {
     const storage = new MemoryAppStorage();
     const created = createDrillSession({ seed: "two-view-conflict", settings: { questionCount: 2, tags: ["addition"], feedbackMode: "end_of_session" } });

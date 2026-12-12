@@ -8,6 +8,34 @@ import type { AppStorage } from "@/lib/storage/appStorageTypes";
 import { MemoryAppStorage } from "@/tests/unit/memoryAppStorage";
 
 describe("queued drill save lifecycle", () => {
+  it.each([true, false])("reports a failed draft promptly and clears it after saving (retry=%s)", async (retry) => {
+    const storage = new MemoryAppStorage();
+    const atomic = storage.atomic.bind(storage);
+    let fail = false;
+    storage.atomic = async (options, decide) => {
+      if (fail) throw new Error("Local write rejected");
+      return atomic(options, decide);
+    };
+    const created = createDrillSession({ seed: "retry-draft", settings: {
+      questionCount: 1, tags: ["addition"], feedbackMode: "instant", timeMode: "untimed"
+    } });
+    render(<ActiveDrillSession initialSession={created.session} questions={created.questions} storageFactory={() => storage} />);
+    await waitFor(async () => expect((await storage.getDrillSession(created.session.id)).token.revision).toBe(1));
+    fail = true;
+    fireEvent.change(screen.getByLabelText("Answer"), { target: { value: "222" } });
+    fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+    expect(await screen.findByText("Could not save this session on this device.")).toBeVisible();
+    fail = false;
+    if (retry) {
+      fireEvent.click(screen.getByRole("button", { name: "Retry Save" }));
+      await waitFor(() => expect(screen.getByRole("main")).toHaveAttribute("data-drill-save-state", "saved"));
+    }
+    fireEvent.click(screen.getByRole("button", { name: "View summary" }));
+    expect(await screen.findByText("Session saved on this device.")).toBeVisible();
+    expect(screen.getByRole("main")).toHaveAttribute("data-drill-save-state", "saved");
+    expect(await storage.getAll("responses")).toHaveLength(1);
+  });
+
   it.each([
     { completes: false, invalidates: true },
     { completes: true, invalidates: true },
