@@ -29,7 +29,7 @@ describe("RecommendationCards", () => {
     expect(screen.getByText(recommendation.reason)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Start Recommended Drill" })).toHaveAttribute(
       "href",
-      expect.stringMatching(/^\/drills\/session\?categories=business_math.*tags=revenue%2Cmarket_share/)
+      expect.stringMatching(/^\/drills\/session\?categories=business_math.*tags=revenue%2Cmarket_share.*&source=session_weakness$/)
     );
   });
 
@@ -39,7 +39,7 @@ describe("RecommendationCards", () => {
     expect(screen.getByRole("heading", { name: "Start with a baseline warm-up" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Start Baseline Drill" })).toHaveAttribute(
       "href",
-      expect.stringContaining("/drills/session?categories=arithmetic")
+      expect.stringMatching(/^\/drills\/session\?categories=arithmetic.*&source=session_weakness$/)
     );
   });
 });

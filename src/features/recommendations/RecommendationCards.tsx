@@ -6,6 +6,7 @@ import { badgeClass, buttonClass, cx, uiText, type StatusTone } from "@/componen
 import { createDrillSettings } from "@/features/drills/drillSettings";
 import { buildDrillSettingsQuery } from "@/features/drills/drillSettingsOptions";
 import { useI18n } from "@/features/i18n/I18nProvider";
+import { sessionWeaknessSourceParam } from "@/features/progress/weaknessAnalysis";
 import type { Recommendation } from "@/lib/domain";
 
 interface RecommendationCardsProps {
@@ -89,7 +90,8 @@ export function RecommendationCards({
 }
 
 function drillHref(settings: Recommendation["suggestedSettings"]): string {
-  return `/drills/session?${buildDrillSettingsQuery(settings)}`;
+  // Resolve against the pool at launch, including preference changes since this card rendered.
+  return `/drills/session?${buildDrillSettingsQuery(settings)}&source=${sessionWeaknessSourceParam}`;
 }
 
 function priorityBadgeClass(priority: Recommendation["priority"]): string {

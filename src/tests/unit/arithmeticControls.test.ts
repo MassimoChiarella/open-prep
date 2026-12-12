@@ -9,6 +9,21 @@ import { createSeededRandom } from "@/lib/random/seededRandom";
 import { validateAnswer } from "@/lib/validation/validateAnswer";
 
 describe("operation-specific arithmetic controls", () => {
+  it("supports varied, repeatable, safe five-term expert products", () => {
+    const drill = settings({
+      tags: ["mixed_operations"], difficulty: "expert", arithmeticTermCount: 5, arithmeticOperandSize: "large",
+      arithmeticNumberFormat: "integer", arithmeticMixedOperators: ["multiplication"], questionCount: 50
+    });
+    const { questions } = createDrillSession({ settings: drill, seed: "large-expert" });
+    expect(createDrillSession({ settings: drill, seed: "large-expert" }).questions).toEqual(questions);
+    expect(new Set(questions.map((question) => question.prompt)).size).toBe(50);
+    for (const question of questions) {
+      const exact = numericTerms(question).reduce((product, value) => product * BigInt(value), 1n);
+      expect(Number.isSafeInteger(question.answer.value)).toBe(true);
+      expect(BigInt(question.answer.value)).toBe(exact);
+    }
+  });
+
   it.each([[185, 0, "663 / 5 / 6 / 2"], [203, 1, "884 / 5 / 8 / 2"]] as const)(
     "rounds equivalent 11.05 divisions consistently for session seed %i", (seed, index, expression) => {
       const drill = settings({

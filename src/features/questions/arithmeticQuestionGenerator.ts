@@ -82,9 +82,13 @@ export function generateCustomArithmeticQuestion(
     const style = settings.arithmeticMultiplicationStyle ?? "difficulty_scaled";
     const multiple = operation === "multiplication" && style.startsWith("multiple_")
       ? Number(style.replace("multiple_", "")) : 1;
-    const maximumFactor = Math.floor(Number.MAX_SAFE_INTEGER ** (1 / expression.values.length) / multiple) * multiple;
-    // Preserve safe seeded exercises; cap only products that cannot be represented exactly.
-    expression.values = expression.values.map((value) => Math.sign(value) * Math.min(Math.abs(value), maximumFactor));
+    const maximumSteps = Math.floor(Number.MAX_SAFE_INTEGER ** (1 / expression.values.length) / multiple);
+    // Reroll only oversized factors. Clamping all of them to the same limit
+    // reduces five-term expert multiplication to a single possible exercise.
+    expression.values = expression.values.map((value) =>
+      Math.abs(value) <= maximumSteps * multiple ? value
+        : Math.sign(value) * random.integer(Math.ceil(maximumSteps / 2), maximumSteps) * multiple
+    );
     result = resolveResult(operation, expression, divisionMode, rounding);
   }
   const answerUnit = operation === "division" && divisionMode === "remainder" ? "none" : settings.unitPreference ?? "none";
