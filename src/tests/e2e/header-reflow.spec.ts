@@ -6,9 +6,14 @@ for (const width of [320, 390, 844, 1280]) {
   for (const locale of locales) {
     test(`header controls fit at ${width}px in ${locale}`, async ({ page }, testInfo) => {
       await page.setViewportSize({ width, height: width === 844 ? 390 : 800 });
+      // This layout matrix drives each connection state explicitly. Keep the
+      // initial probe independent of the concurrent offline cache downloads.
+      await page.route("**/?reachability=*", (route) =>
+        route.request().method() === "HEAD" ? route.fulfill({ status: 200 }) : route.continue()
+      );
       await page.goto("/settings/");
       const status = page.getByTestId("offline-status-indicator");
-      await expect(status).toHaveAttribute("data-state", "online");
+      await expect(status).toHaveAttribute("data-state", "online", { timeout: 15_000 });
       if (width >= 844) await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
       const language = page.locator("header select");
       await language.selectOption(locale);

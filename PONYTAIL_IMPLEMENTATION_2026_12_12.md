@@ -83,6 +83,9 @@ The final local suite passed 2,002 tests in 217 unit files and all 366 Chromium 
 
 ### Follow-up checks
 
+- [GitHub verification of the complete app](https://github.com/MassimoChiarella/open-prep/actions/runs/49038374009) passed 2,002 unit, 366 Chromium and 200 cross-browser checks. The subsequent Vercel staging attempt failed to retrieve project settings before promotion.
+- Two intermediate runs hit the five-second connection check during Japanese header test setup at 320 and 1,280 pixels. The layout test now provides a deterministic local HEAD response while it exercises all six indicator states. Connectivity remains independently tested. All 40 combinations of locale and width passed twice, and the seven connection tests passed. This follow-up changes only test setup and documentation.
+
 - A linked record can have a valid ID while its original session has an unsupported ID. Recovery lists both safely and leaves unrelated records repairable.
 - Read-only progress refreshes use fresh generation and revision counters. A stale writer still retains its old authorization and cannot overwrite the new generation.
 - The first CI run timed out waiting for service worker readiness. The same Phase 1 commit passed all 335 Chromium tests and 188 cross-browser checks on retry. The app now retries a failed first installation once when online. An existing installation keeps the previous update behavior and manual retry. The initial cause of the timeout was not established. All 18 focused offline tests passed twice.
