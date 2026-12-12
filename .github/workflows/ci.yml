@@ -290,3 +290,6 @@ jobs:
             Start-Sleep -Seconds 5
           }
           npm run postdeploy:check -- https://openprep.app/
+
+      - name: Recheck learner workflows on the verified live commit
+        run: node node_modules/@playwright/test/cli.js test --config playwright.live.config.ts
