@@ -52,6 +52,11 @@ export function createSessionSummarySnapshot(
   }
 
   const questionById = new Map(questions.map((question) => [question.id, question]));
+  // A mixed drill can draw only case questions on one run and arithmetic on the next.
+  const interviewMathMode = session.settings.categories.length === 1 &&
+    session.settings.categories[0] === "case_math" &&
+    session.responses.length > 0 &&
+    session.responses.every((response) => response.interviewMath !== undefined);
 
   return {
     id: session.id,
@@ -59,9 +64,7 @@ export function createSessionSummarySnapshot(
     endedAt: session.endedAt,
     settings: {
       ...session.settings,
-      ...(session.responses.some((response) => response.interviewMath !== undefined)
-        ? { interviewMathMode: true as const }
-        : {})
+      ...(interviewMathMode ? { interviewMathMode: true as const } : {})
     },
     score: session.score,
     questionResults: session.responses.map((response) => {

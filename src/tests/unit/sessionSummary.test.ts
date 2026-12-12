@@ -70,6 +70,25 @@ describe("session summary handoff", () => {
     );
   });
 
+  it("keeps mixed settings on repeat even after skipping a case question", () => {
+    const created = createDrillSession({
+      seed: "summary-mixed",
+      startedAt: "2026-06-02T00:00:00.000Z",
+      settings: { categories: ["case_math", "arithmetic"], difficulty: "intermediate", questionCount: 5 }
+    });
+    expect(new Set(created.questions.map((question) => question.category))).toEqual(new Set(["case_math", "arithmetic"]));
+    const skipped = created.questions.reduce((session, question) => submitAnswer({
+      session, question, rawInput: "", skipped: true, timeTakenSeconds: 1,
+      ...(question.metadata?.caseStyle?.interviewMath === undefined ? {} : { interviewMath: {} })
+    }).session, created.session);
+    const completed = completeDrillSession({
+      session: skipped, questions: created.questions, endedAt: "2026-06-02T00:00:05.000Z"
+    });
+    const snapshot = createSessionSummarySnapshot(completed, created.questions);
+    expect(snapshot.questionResults.some((result) => result.interviewMath !== undefined)).toBe(true);
+    expect(snapshot.settings).toEqual(created.session.settings);
+  });
+
   it("carries Interview Math choices and component scores into review", () => {
     const created = createDrillSession({
       seed: "summary-interview",
@@ -100,6 +119,9 @@ describe("session summary handoff", () => {
     const snapshot = createSessionSummarySnapshot(session, created.questions);
 
     expect(snapshot.settings.interviewMathMode).toBe(true);
+    const mixedSettings: DrillSettings = { ...session.settings, categories: ["case_math", "arithmetic"] };
+    expect(createSessionSummarySnapshot({ ...session, settings: mixedSettings }, created.questions).settings)
+      .toEqual(mixedSettings);
     expect(snapshot.questionResults[0]).toMatchObject({
       interviewMath: {
         equationLabel: expect.any(String),
