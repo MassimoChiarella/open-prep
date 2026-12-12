@@ -96,7 +96,7 @@ export function PrepPlanView({
           const [profile, progress, attempts] = await Promise.all([
             loadPrepProfile(storage),
             storageFactory === createIndexedDbAppStorage
-              ? loadBrowserProgressSummary({ now: now.toISOString() }, controller.signal)
+              ? loadBrowserProgressSummary({ now: now.toISOString(), notebook: "omit" }, controller.signal)
               : loadProgressSummary(storage, { now: now.toISOString() }),
             loadPracticeAttempts(storage)
           ]);

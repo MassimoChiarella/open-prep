@@ -138,7 +138,7 @@ const keys = {
   Volume: ["Volumen", "Volume", "Umfang", "Volume", "练习量", "練習量", "問題数", "الحجم", "मात्रा"],
   "Your answer:": ["Tu respuesta:", "Votre réponse :", "Ihre Antwort:", "Sua resposta:", "你的答案：", "你的答案：", "あなたの回答：", "إجابتك:", "आपका उत्तर:"],
   blank: ["en blanco", "vide", "leer", "em branco", "空白", "空白", "空欄", "فارغ", "खाली"],
-  "{count} saved for review.": ["{count} guardados para revisar.", "{count} enregistrés à revoir.", "{count} zur Überprüfung gespeichert.", "{count} salvos para revisão.", "已保存 {count} 个以供复习。", "已儲存 {count} 個以供複習。", "復習用に {count} 件保存済み。", "تم حفظ {count} للمراجعة.", "समीक्षा के लिए {count} सहेजे गए।"]
+  "{count} saved for review.": ["Para repasar ({count}).", "À revoir ({count}).", "{count} zur Überprüfung gespeichert.", "Para revisão ({count}).", "已保存 {count} 供复习。", "已儲存 {count} 供複習。", "復習用に {count} 保存済み。", "تم حفظ {count} للمراجعة.", "समीक्षा के लिए {count} सहेजे गए।"]
 } as const;
 
 const localeOrder = ["es", "fr", "de", "pt", "zh-Hans", "zh-Hant", "ja", "ar", "hi"] as const;

@@ -147,6 +147,29 @@ describe("progress views", () => {
     expect(params.get("count")).toBe("10");
   });
 
+  it.each(["es", "fr", "de", "pt", "zh-Hans", "zh-Hant", "ja", "ar", "hi"] as const)(
+    "localizes populated skill counts, comparisons and error guidance in %s", async (locale) => {
+      const summary = populatedSummary();
+      await renderWithStoredLocale(<ProgressContent summary={{
+        ...summary,
+        categoryPerformance: [{ ...summary.categoryPerformance[0], questionCount: 1, correctCount: 0, accuracy: 0 }],
+        skillPerformance: [{ ...summary.skillPerformance[0], tag: "mixed_operations", questionCount: 1 }],
+        mistakeNotebook: [{ ...mistakes[0], tags: ["mixed_operations"] }]
+      }} />, locale).initialize();
+      const details = screen.getByTestId("progress-details");
+      expect(details).not.toHaveTextContent(/More data needed|pts below accuracy target|faster than pace target|more questions for a read|1 questions|Mixed Operations|Observed|The setup looked usable/);
+      const pace = new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(18);
+      expect(screen.getByTestId("category-card-business_math")).toHaveTextContent(pace);
+      if (locale === "de") {
+        expect(details).toHaveTextContent("Mehr Daten erforderlich");
+        expect(details).toHaveTextContent("80 Punkte unter dem Genauigkeitsziel");
+        expect(details).toHaveTextContent("1 Frage");
+        expect(screen.getByRole("option", { name: "Gemischte Operationen" })).toBeInTheDocument();
+        expect(details).toHaveTextContent("Rechne die Zwischenschritte in Ruhe");
+      }
+    }
+  );
+
   it.each([
     ["de", ["Genauigkeit: Arithmetik", "Arithmetik - Pro Frage", "Schnellstes korrektes Tempo: Addition", "Benchmark Anfänger"]],
     ["ar", ["دقة الحساب", "الحساب - لكل سؤال", "أسرع وتيرة صحيحة في الجمع", "الاختبار المعياري مبتدئ"]]

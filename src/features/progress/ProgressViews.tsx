@@ -29,6 +29,7 @@ import {
   minimumRecommendationQuestionCount
 } from "@/features/recommendations/recommendationRules";
 import { useI18n } from "@/features/i18n/I18nProvider";
+import { translate } from "@/features/i18n/i18n";
 import type { ErrorType, SkillCategory } from "@/lib/domain";
 import { formatLabel as formatTag } from "@/lib/format";
 import type { MistakeNotebookRecord } from "@/lib/storage/appStorageTypes";
@@ -325,9 +326,9 @@ export function ProgressContent({ summary }: { summary: ProgressSummary }) {
           <PerformanceList
             emptyLabel={t("No skill results.")}
             items={summary.skillPerformance.slice(0, 8).map((item) => ({
-              label: formatTag(item.tag),
-              meta: `${item.questionCount} questions`,
-              value: `${formatCorrectRate(item.accuracy)} - ${formatSecondsPerQuestion(item.averageTimeSeconds)}`
+              label: formatPersonalBestScopeLabel(formatTag(item.tag), i18n),
+              meta: formatQuestionCount(item.questionCount, i18n),
+              value: `${formatCorrectRate(item.accuracy, i18n)} - ${formatSecondsPerQuestion(item.averageTimeSeconds, i18n)}`
             }))}
             title={t("Skills")}
           />
@@ -675,8 +676,9 @@ function LastSessionPanel({ summary }: { summary: ProgressSummary }) {
 }
 
 function TodaysPracticePanel({ summary }: { summary: ProgressSummary }) {
-  const { t } = useI18n();
-  const practice = createTodaysPractice(summary);
+  const i18n = useI18n();
+  const { t } = i18n;
+  const practice = createTodaysPractice(summary, i18n);
 
   return (
     <section
@@ -691,7 +693,7 @@ function TodaysPracticePanel({ summary }: { summary: ProgressSummary }) {
         <h2 className="min-w-0 break-words text-xl font-semibold text-ink [overflow-wrap:anywhere]">
           {t(practice.title)}
         </h2>
-        <p className="max-w-2xl text-sm leading-6 text-ink/70">{t(practice.description)}</p>
+        <p className="max-w-2xl text-sm leading-6 text-ink/70">{practice.description}</p>
         <dl className="flex flex-wrap gap-2 text-xs font-semibold uppercase tracking-wide text-ink/65">
           {practice.details.map((detail) => (
             <div className="rounded-md bg-white px-2.5 py-1" key={detail.label}>
@@ -750,17 +752,25 @@ function DueReviewPanel({ summary }: { summary: ProgressSummary }) {
   );
 }
 
-export function createTodaysPractice(summary: ProgressSummary): TodaysPracticeSuggestion {
+type CountFormat = Pick<ReturnType<typeof useI18n>, "t" | "formatNumber">;
+
+export function createTodaysPractice(
+  summary: ProgressSummary,
+  i18n: CountFormat = { formatNumber: String, t: (key, values) => translate({}, "en", key, values) }
+): TodaysPracticeSuggestion {
   const dueCount = summary.reviewQueue?.dueCount ?? 0;
+  const { t } = i18n;
 
   return {
     description:
       dueCount > 0
-        ? `Starts with ${formatQuestionCount(Math.min(10, dueCount))} due for review, then targets weak skills and balanced practice.`
-        : "Targets weak skills first, then rounds out the set with balanced local practice.",
+        ? t("Starts with {questions} due for review, then targets weak skills and balanced practice.", {
+            questions: formatQuestionCount(Math.min(10, dueCount), i18n)
+          })
+        : t("Targets weak skills first, then rounds out the set with balanced local practice."),
     details: [
       { label: "Order", value: "Due - weak - balanced" },
-      { label: "Length", value: "10 questions" },
+      { label: "Length", value: formatQuestionCount(10, i18n) },
       { label: "Timing", value: "Untimed" },
       { label: "Feedback", value: "Instant feedback" }
     ],
@@ -770,7 +780,8 @@ export function createTodaysPractice(summary: ProgressSummary): TodaysPracticeSu
 }
 
 function CategoryPerformancePanel({ items }: { items: readonly ProgressSummary["categoryPerformance"][number][] }) {
-  const { t } = useI18n();
+  const i18n = useI18n();
+  const { t } = i18n;
   return (
     <section className={panelClass("default", "grid gap-4")}>
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -779,7 +790,7 @@ function CategoryPerformancePanel({ items }: { items: readonly ProgressSummary["
             {t("Categories")}
           </h2>
           <p className="mt-1 text-sm leading-6 text-ink/65">
-            {t("Compared against {accuracy} and {pace}.", { accuracy: formatCorrectRate(categoryAccuracyTarget), pace: formatSecondsPerQuestion(categoryPaceTargetSeconds) })}
+            {t("Compared against {accuracy} and {pace}.", { accuracy: formatCorrectRate(categoryAccuracyTarget, i18n), pace: formatSecondsPerQuestion(categoryPaceTargetSeconds, i18n) })}
           </p>
         </div>
         <span className="rounded-md bg-paper px-2.5 py-1 text-xs font-semibold uppercase tracking-wide text-ink/65">
@@ -803,7 +814,8 @@ function CategoryPerformancePanel({ items }: { items: readonly ProgressSummary["
 }
 
 function CategoryPerformanceCard({ item }: { item: ProgressSummary["categoryPerformance"][number] }) {
-  const { t } = useI18n();
+  const i18n = useI18n();
+  const { t } = i18n;
   const status = categoryStatus(item);
 
   return (
@@ -814,26 +826,26 @@ function CategoryPerformanceCard({ item }: { item: ProgressSummary["categoryPerf
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h3 className="font-semibold text-ink">{t(categoryLabels[item.category])}</h3>
-          <p className="mt-1 text-xs font-semibold uppercase tracking-wide text-ink/65">{formatQuestionCount(item.questionCount)}</p>
+          <p className="mt-1 text-xs font-semibold uppercase tracking-wide text-ink/65">{formatQuestionCount(item.questionCount, i18n)}</p>
         </div>
         <span className={categoryStatusClass(status.tone)}>{t(status.label)}</span>
       </div>
 
       <dl className="grid gap-2 sm:grid-cols-3">
         <CategoryComparisonStat
-          comparison={formatAccuracyTargetComparison(item.accuracy)}
+          comparison={formatAccuracyTargetComparison(item.accuracy, i18n)}
           label={t("Accuracy")}
-          value={formatCorrectRate(item.accuracy)}
+          value={formatCorrectRate(item.accuracy, i18n)}
         />
         <CategoryComparisonStat
-          comparison={formatPaceTargetComparison(item.averageTimeSeconds)}
+          comparison={formatPaceTargetComparison(item.averageTimeSeconds, i18n)}
           label={t("Pace")}
-          value={formatSecondsPerQuestion(item.averageTimeSeconds)}
+          value={formatSecondsPerQuestion(item.averageTimeSeconds, i18n)}
         />
         <CategoryComparisonStat
-          comparison={formatVolumeTargetComparison(item.questionCount)}
+          comparison={formatVolumeTargetComparison(item.questionCount, i18n)}
           label={t("Volume")}
-          value={formatQuestionCount(item.questionCount)}
+          value={formatQuestionCount(item.questionCount, i18n)}
         />
       </dl>
     </li>
@@ -841,12 +853,11 @@ function CategoryPerformanceCard({ item }: { item: ProgressSummary["categoryPerf
 }
 
 function CategoryComparisonStat({ comparison, label, value }: { comparison: string; label: string; value: string }) {
-  const { t } = useI18n();
   return (
-    <div className="rounded-md bg-white px-3 py-2">
-      <dt className="text-xs font-semibold uppercase tracking-wide text-ink/65">{t(label)}</dt>
+    <div className="min-w-0 rounded-md bg-white px-3 py-2 [overflow-wrap:anywhere]">
+      <dt className="text-xs font-semibold uppercase tracking-wide text-ink/65">{label}</dt>
       <dd className="mt-1 font-semibold text-ink">{value}</dd>
-      <dd className="mt-1 text-xs leading-5 text-ink/65">{t(comparison)}</dd>
+      <dd className="mt-1 text-xs leading-5 text-ink/65">{comparison}</dd>
     </div>
   );
 }
@@ -878,7 +889,8 @@ function ErrorBreakdownPanel({ items }: { items: readonly ProgressSummary["error
 }
 
 function ErrorBreakdownCard({ item }: { item: ProgressSummary["errorBreakdown"][number] }) {
-  const { t } = useI18n();
+  const i18n = useI18n();
+  const { t } = i18n;
   const copy = errorTypeCopy[item.errorType];
 
   return (
@@ -889,7 +901,7 @@ function ErrorBreakdownCard({ item }: { item: ProgressSummary["errorBreakdown"][
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h3 className="font-semibold text-ink">{t(copy.label)}</h3>
-          <p className="mt-1 text-xs font-semibold uppercase tracking-wide text-ink/65">{formatErrorCount(item.count)}</p>
+          <p className="mt-1 text-xs font-semibold uppercase tracking-wide text-ink/65">{formatErrorCount(item.count, i18n)}</p>
         </div>
         <span className={errorFrequencyClass(item.count)}>{t(errorFrequencyLabel(item.count))}</span>
       </div>
@@ -903,7 +915,8 @@ function ErrorBreakdownCard({ item }: { item: ProgressSummary["errorBreakdown"][
 }
 
 function TrackedErrorSignals({ summary }: { summary: ProgressSummary }) {
-  const { t } = useI18n();
+  const i18n = useI18n();
+  const { t } = i18n;
   return (
     <section className={panelClass("default", "grid content-start gap-4")}>
       <div className="grid gap-1">
@@ -913,8 +926,8 @@ function TrackedErrorSignals({ summary }: { summary: ProgressSummary }) {
         <p className="text-sm leading-6 text-ink/65">{t("These two patterns most often point to unit discipline and order-of-magnitude checks.")}</p>
       </div>
       <dl className="grid gap-3">
-        <MiniStat label={t("Magnitude Issues")} value={formatErrorCount(summary.magnitudeErrorCount)} />
-        <MiniStat label={t("Unit Mismatches")} value={formatErrorCount(summary.unitErrorCount)} />
+        <MiniStat label={t("Magnitude Issues")} value={formatErrorCount(summary.magnitudeErrorCount, i18n)} />
+        <MiniStat label={t("Unit Mismatches")} value={formatErrorCount(summary.unitErrorCount, i18n)} />
       </dl>
     </section>
   );
@@ -954,7 +967,8 @@ function PersonalBestsPanel({ bests, limit = 8 }: { bests: readonly PersonalBest
 }
 
 function MistakeNotebookPanel({ mistakes, preview }: { mistakes: readonly MistakeNotebookRecord[]; preview?: NotebookPage }) {
-  const { formatDate, formatNumber, t } = useI18n();
+  const i18n = useI18n();
+  const { formatDate, formatNumber, t } = i18n;
   const [query, setQuery] = useState<{ filters: NotebookFilters; offset: number }>({ filters: {}, offset: 0 });
   const { filters, offset } = query;
   const { category = "", tag = "", errorType = "", missedDate = "" } = filters;
@@ -965,7 +979,6 @@ function MistakeNotebookPanel({ mistakes, preview }: { mistakes: readonly Mistak
   const page = preview === undefined ? createNotebookPage(mistakes, filters, offset)
     : needsPage ? current?.page : preview;
   const options = page ?? preview!;
-  const count = (value: number) => t(value === 1 ? "{count} question" : "{count} questions", { count: formatNumber(value) });
   const change = (key: keyof NotebookFilters) => (value: string) =>
     setQuery({ filters: { ...filters, [key]: value }, offset: 0 });
 
@@ -989,12 +1002,12 @@ function MistakeNotebookPanel({ mistakes, preview }: { mistakes: readonly Mistak
           <h2 className={cx(uiText.sectionTitle, "min-w-0 break-words [overflow-wrap:anywhere]")}>
             {t("Mistake Notebook")}
           </h2>
-          <p className="text-sm leading-6 text-ink/65">{t("{count} saved for review.", { count: count(options.total) })}</p>
+          <p className="text-sm leading-6 text-ink/65">{t("{count} saved for review.", { count: formatQuestionCount(options.total, i18n) })}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {page !== undefined ? (
             <span className={badgeClass(page.matched > 0 ? "warning" : "success")} aria-live="polite">
-              {count(page.matched)}
+              {formatQuestionCount(page.matched, i18n)}
             </span>
           ) : null}
           {filtered && page && page.retryable > 0 ? (
@@ -1014,7 +1027,7 @@ function MistakeNotebookPanel({ mistakes, preview }: { mistakes: readonly Mistak
         <>
           <div className="grid gap-3 md:grid-cols-4">
             <NotebookSelect label={t("Category")} onChange={change("category")} options={options.categories.map((value) => [value, t(categoryLabels[value])])} value={category} />
-            <NotebookSelect label={t("Skill")} onChange={change("tag")} options={options.tags.map((value) => [value, t(formatTag(value))])} value={tag} />
+            <NotebookSelect label={t("Skill")} onChange={change("tag")} options={options.tags.map((value) => [value, formatPersonalBestScopeLabel(formatTag(value), i18n)])} value={tag} />
             <NotebookSelect
               label={t("Error")}
               onChange={change("errorType")}
@@ -1048,7 +1061,7 @@ function MistakeNotebookPanel({ mistakes, preview }: { mistakes: readonly Mistak
                   </div>
                   <ul className="flex flex-wrap gap-2 text-xs font-semibold uppercase tracking-wide text-ink/65">
                     <li className="rounded bg-white px-2 py-1">{t(categoryLabels[mistake.category])}</li>
-                    <li className="rounded bg-white px-2 py-1">{mistake.tags.map((item) => t(formatTag(item))).join(", ")}</li>
+                    <li className="rounded bg-white px-2 py-1">{mistake.tags.map((item) => formatPersonalBestScopeLabel(formatTag(item), i18n)).join(", ")}</li>
                     <li className="rounded bg-white px-2 py-1">{mistake.errorTypes.map((item) => t(errorTypeCopy[item].label)).join(", ")}</li>
                     <li className="rounded bg-white px-2 py-1">{formatDate(new Date(mistake.missedAt))}</li>
                   </ul>
@@ -1206,7 +1219,7 @@ function PerformanceList({
       {items.length > 0 ? (
         <ul className="grid gap-2">
           {items.map((item) => (
-            <li className="flex items-center justify-between gap-3 rounded-md bg-paper px-3 py-2 text-sm" key={item.label}>
+            <li className="flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-md bg-paper px-3 py-2 text-sm [overflow-wrap:anywhere]" key={item.label}>
               <span>
                 <span className="font-semibold text-ink">{item.label}</span>
                 {item.meta !== "" ? <span className="ml-2 text-ink/65">{item.meta}</span> : null}
@@ -1276,20 +1289,20 @@ function MiniStat({ label, value }: { label: string; value: string }) {
   );
 }
 
-function formatCorrectRate(value: number): string {
-  return `${Math.round(value * 100)}% correct`;
+function formatCorrectRate(value: number, { formatPercent, t }: ReturnType<typeof useI18n>): string {
+  return t("{value} correct", { value: formatPercent(Math.round(value * 100) / 100) });
 }
 
-function formatSecondsPerQuestion(value: number): string {
-  return `${value.toFixed(1)}s/question`;
+function formatSecondsPerQuestion(value: number, { formatNumber, t }: CountFormat): string {
+  return t("{seconds}s/question", { seconds: formatNumber(Number(value.toFixed(1)), { minimumFractionDigits: 1, maximumFractionDigits: 1 }) });
 }
 
-function formatQuestionCount(value: number): string {
-  return value === 1 ? "1 question" : `${value} questions`;
+function formatQuestionCount(value: number, { formatNumber, t }: CountFormat): string {
+  return t(value === 1 ? "{count} question" : "{count} questions", { count: formatNumber(value) });
 }
 
-function formatErrorCount(value: number): string {
-  return value === 1 ? "1 error" : `${value} errors`;
+function formatErrorCount(value: number, { formatNumber, t }: CountFormat): string {
+  return t(value === 1 ? "{count} error" : "{count} errors", { count: formatNumber(value) });
 }
 
 function errorFrequencyLabel(count: number): string {
@@ -1300,38 +1313,40 @@ function errorFrequencyClass(count: number): string {
   return badgeClass(count >= 3 ? "error" : "warning");
 }
 
-function formatAccuracyTargetComparison(value: number): string {
+function formatAccuracyTargetComparison(value: number, { formatNumber, t }: CountFormat): string {
   const percentagePointDelta = Math.round((value - categoryAccuracyTarget) * 100);
 
   if (percentagePointDelta === 0) {
-    return "At accuracy target";
+    return t("At accuracy target");
   }
 
-  return percentagePointDelta > 0
-    ? `${percentagePointDelta} pts above accuracy target`
-    : `${Math.abs(percentagePointDelta)} pts below accuracy target`;
+  return t(percentagePointDelta > 0 ? "{points} pts above accuracy target" : "{points} pts below accuracy target", {
+    points: formatNumber(Math.abs(percentagePointDelta))
+  });
 }
 
-function formatPaceTargetComparison(value: number): string {
+function formatPaceTargetComparison(value: number, { formatNumber, t }: CountFormat): string {
   const secondsDelta = value - categoryPaceTargetSeconds;
 
   if (Math.abs(secondsDelta) < 0.05) {
-    return "At pace target";
+    return t("At pace target");
   }
 
-  return secondsDelta < 0
-    ? `${Math.abs(secondsDelta).toFixed(1)}s faster than pace target`
-    : `${secondsDelta.toFixed(1)}s slower than pace target`;
+  return t(secondsDelta < 0 ? "{seconds}s faster than pace target" : "{seconds}s slower than pace target", {
+    seconds: formatNumber(Number(Math.abs(secondsDelta).toFixed(1)), { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+  });
 }
 
-function formatVolumeTargetComparison(value: number): string {
+function formatVolumeTargetComparison(value: number, { formatNumber, t }: CountFormat): string {
   const remaining = categoryMinimumQuestionCount - value;
 
   if (remaining <= 0) {
-    return "Enough data for a read";
+    return t("Enough data for a read");
   }
 
-  return `${remaining} more ${remaining === 1 ? "question" : "questions"} for a read`;
+  return t(remaining === 1 ? "{count} more question for a read" : "{count} more questions for a read", {
+    count: formatNumber(remaining)
+  });
 }
 
 function categoryStatus(item: ProgressSummary["categoryPerformance"][number]): { label: string; tone: "good" | "mixed" | "review" } {
@@ -1365,10 +1380,6 @@ function categoryStatusClass(tone: "good" | "mixed" | "review"): string {
   } satisfies Record<typeof tone, StatusTone>;
 
   return badgeClass(statusToneByCategoryStatus[tone]);
-}
-
-function formatDayCount(value: number): string {
-  return value === 1 ? "1 day" : `${value} days`;
 }
 
 function formatPersonalBestValue(best: PersonalBestRecord, { formatNumber, formatPercent, t }: ReturnType<typeof useI18n>): string {

@@ -22,6 +22,7 @@ const catalogOrder = [
   "releaseGateGlobal.ts",
   "releaseGateLatin.ts",
   "recommendations.ts",
+  "progressDetails.ts",
   "remediation.ts"
 ];
 
