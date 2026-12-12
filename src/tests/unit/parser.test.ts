@@ -4,6 +4,15 @@ import { parseAnswer } from "@/lib/parser/parseAnswer";
 import { locales } from "@/features/i18n/i18n";
 
 describe("parseAnswer", () => {
+  it("keeps legacy comma parsing separate from explicit locales across repeated lookups", () => {
+    for (let pass = 0; pass < 3; pass += 1) {
+      expect(parseAnswer("3,25").value).toBe(3.25);
+      expect(parseAnswer("3,25", { locale: "en-US" }).value).toBeNull();
+      expect(parseAnswer("3,25", { locale: "fr" }).value).toBe(3.25);
+      expect(parseAnswer("12,34,567.89", { locale: "hi" }).value).toBe(1234567.89);
+    }
+  });
+
   it("rejects overflow after scales and fractions while retaining finite large values", () => {
     const large = "9".repeat(308);
     for (const raw of [`${large}b`, `-${large}b`, `$${large} million`, `${large}/0.1`, `1/-0.${"0".repeat(308)}1`]) {

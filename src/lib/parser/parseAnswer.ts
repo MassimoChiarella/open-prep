@@ -1,4 +1,5 @@
 import type { UnitType } from "@/lib/domain";
+import { numberFormatter } from "@/lib/numberFormatter";
 
 export type ScaleHint = "k" | "m" | "b";
 
@@ -187,19 +188,27 @@ function stripSingleAffix(input: string, prefix: RegExp, suffix: RegExp): string
   return undefined;
 }
 
+// An omitted locale permits legacy decimal commas. Keep it distinct from explicit en-US.
+const policies = new Map<string | undefined, NumberFormatPolicy>();
+
 function numberFormatPolicy(locale: string | undefined): NumberFormatPolicy {
+  const cached = policies.get(locale);
+  if (cached !== undefined) return cached;
   const resolvedLocale = locale ?? "en-US";
   try {
-    const parts = new Intl.NumberFormat(resolvedLocale).formatToParts(1_234_567_890_123.6);
+    const parts = numberFormatter(resolvedLocale).formatToParts(1_234_567_890_123.6);
     const decimal = normalizeLocalizedNumericCharacters(parts.find((part) => part.type === "decimal")?.value ?? ".");
     const group = normalizeLocalizedNumericCharacters(parts.find((part) => part.type === "group")?.value ?? ",");
     const groups = parts.filter((part) => part.type === "integer");
-    return {
+    const policy = {
       decimal, group,
       primaryGroupSize: groups.at(-1)?.value.length ?? 3,
       secondaryGroupSize: groups.at(-2)?.value.length ?? 3,
       legacyDecimalComma: locale === undefined
     };
+    if (policies.size >= 16) policies.delete(policies.keys().next().value);
+    policies.set(locale, policy);
+    return policy;
   } catch {
     return { decimal: ".", group: ",", primaryGroupSize: 3, secondaryGroupSize: 3, legacyDecimalComma: locale === undefined };
   }

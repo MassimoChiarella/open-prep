@@ -2,9 +2,22 @@ import { describe, expect, it } from "vitest";
 
 import { formatAnswerValue } from "@/lib/answerFormatting";
 import type { UnitType } from "@/lib/domain";
+import { numberFormatter } from "@/lib/numberFormatter";
 import { validateAnswer } from "@/lib/validation/validateAnswer";
 
 describe("copyable answer formatting", () => {
+  it("bounds reuse while respecting locale and formatting options", () => {
+    const formatter = numberFormatter("de", { maximumFractionDigits: 2 });
+    expect(numberFormatter("de", { maximumFractionDigits: 2 })).toBe(formatter);
+    expect(numberFormatter("de", { maximumFractionDigits: 1 }).format(1.23)).toBe("1,2");
+    expect(numberFormatter("en", { maximumFractionDigits: 2 }).format(1.23)).toBe("1.23");
+    for (let index = 1; index <= 70; index += 1) {
+      numberFormatter("fr", { maximumFractionDigits: index });
+    }
+    expect(numberFormatter("de", { maximumFractionDigits: 2 })).not.toBe(formatter);
+    expect(numberFormatter("de", { maximumFractionDigits: 2 }).format(1.23)).toBe("1,23");
+  });
+
   it.each(["en", "de", "es", "fr", "pt", "zh-Hans", "zh-Hant", "ja", "ar", "hi"])(
     "round trips exact tiny, precise, negative and scaled answers in %s", (locale) => {
       const units: UnitType[] = ["none", "currency", "percentage", "percentage_points", "k", "m", "b",

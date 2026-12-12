@@ -26,6 +26,7 @@ import {
   type TranslationVariables
 } from "@/features/i18n/i18n";
 import englishMessages from "@/features/i18n/locales/en";
+import { numberFormatter } from "@/lib/numberFormatter";
 
 interface I18nContextValue {
   formatDate: (value: Date | number | string, options?: Intl.DateTimeFormatOptions) => string;
@@ -59,9 +60,9 @@ const I18nContext = createContext<I18nContextValue>({
   formatDate: (value, options) =>
     new Intl.DateTimeFormat(fallbackLocale, options).format(value instanceof Date ? value : new Date(value)),
   formatDuration: (totalSeconds) => formatLocalizedDuration(fallbackCatalog, fallbackLocale, totalSeconds),
-  formatNumber: (value, options) => new Intl.NumberFormat(fallbackLocale, options).format(value),
+  formatNumber: (value, options) => numberFormatter(fallbackLocale, options).format(value),
   formatPercent: (value, options) =>
-    new Intl.NumberFormat(fallbackLocale, { maximumFractionDigits: 0, style: "percent", ...options }).format(value),
+    numberFormatter(fallbackLocale, { maximumFractionDigits: 0, style: "percent", ...options }).format(value),
   locale: fallbackLocale,
   preference: "auto",
   setPreference: () => undefined,
@@ -154,12 +155,12 @@ export function I18nProvider({
     [locale, messages]
   );
   const formatNumber = useCallback(
-    (value: number, options?: Intl.NumberFormatOptions) => new Intl.NumberFormat(locale, options).format(value),
+    (value: number, options?: Intl.NumberFormatOptions) => numberFormatter(locale, options).format(value),
     [locale]
   );
   const formatPercent = useCallback(
     (value: number, options?: Intl.NumberFormatOptions) =>
-      new Intl.NumberFormat(locale, { maximumFractionDigits: 0, style: "percent", ...options }).format(value),
+      numberFormatter(locale, { maximumFractionDigits: 0, style: "percent", ...options }).format(value),
     [locale]
   );
   const formatDate = useCallback(
@@ -225,7 +226,7 @@ function formatLocalizedDuration(catalog: PartialMessageCatalog, locale: Locale,
   const roundedSeconds = Math.max(0, Math.round(totalSeconds));
   const minutes = Math.floor(roundedSeconds / 60);
   const seconds = roundedSeconds % 60;
-  const numberFormat = new Intl.NumberFormat(locale);
+  const numberFormat = numberFormatter(locale);
   return seconds === 0
     ? translate(catalog, locale, "{minutes} min", { minutes: numberFormat.format(minutes) })
     : translate(catalog, locale, "{minutes}m {seconds}s", {
