@@ -21,6 +21,14 @@ for (const failInstall of [false, true]) {
       await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
       await expect(page.getByRole("link", { name: "Start Drill", exact: true })).toBeVisible();
       expect(await page.evaluate(() => caches.keys())).toContain("math-drill-offline-upgrade-v1:static");
+      const downloads = ["/question-pack-example.mathdrill.json", "/question-pack-starter.mathdrill.json"];
+      const fetchDownloads = (target: Page, paths: string[]) => target.evaluate(async (urls) =>
+        Promise.all(urls.map(async (url) => {
+          const response = await window.fetch(url);
+          return { status: response.status, body: await response.text() };
+        })), paths);
+      const warmed = await fetchDownloads(page, downloads);
+      expect(warmed.map(({ status }) => status)).toEqual([200, 200]);
 
       fixture.upgrade();
       const nextWorkerPromise = context.waitForEvent("serviceworker");
@@ -68,6 +76,11 @@ for (const failInstall of [false, true]) {
       expect(response?.status()).toBe(200);
       await expect(reopened.getByLabel("Answer", { exact: true })).toBeVisible();
       await expect(reopened.getByTestId("offline-status-indicator")).toContainText("Offline ready");
+      const offline = await fetchDownloads(reopened, [...downloads, "/question-pack-v3.schema.json"]);
+      expect(offline[0]).toEqual(warmed[0]);
+      if (failInstall) expect(offline[1]).toEqual(warmed[1]);
+      else expect(offline[1].status).toBe(503);
+      expect(offline[2].status).toBe(503);
       const prompt = await reopened.getByTestId("active-question-prompt").innerText();
       const terms = prompt.match(/^What is (\d+) \+ (\d+)\?$/);
       expect(terms).not.toBeNull();
@@ -109,6 +122,9 @@ async function serveGenerations(failInstall: boolean) {
       if (file !== root && !file.startsWith(`${root}${path.sep}`)) throw new Error("Invalid fixture path");
       if ((await stat(file)).isDirectory()) file = path.join(file, "index.html");
       let contents = await readFile(file);
+      if (generation === 1 && pathname === "/question-pack-starter.mathdrill.json") {
+        contents = Buffer.from(JSON.stringify({ previous: true }));
+      }
       const extension = path.extname(file);
       if ([".html", ".js", ".css", ".txt"].includes(extension)) {
         let text = contents.toString();

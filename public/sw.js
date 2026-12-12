@@ -45,6 +45,8 @@ const AUTHORING_ARTIFACT_URLS = [
 ];
 const COMMUNITY_PACK_CATALOG_URL = "/community-packs/catalog.v1.json";
 const COMMUNITY_PACK_PREFIX = "/community-packs/";
+// Filled from the production artifact inventory. These files are only cached on demand.
+const OPTIONAL_DOWNLOAD_HASHES = {};
 
 // The production build appends every generated static asset and navigation payload before hashing this policy.
 const PRECACHED_URLS = [
@@ -201,12 +203,38 @@ async function activateStaticCache() {
     throw new Error("The new offline cache is incomplete.");
   }
 
-  const keys = await caches.keys();
-  await Promise.all(
-    keys
-      .filter((key) => key.startsWith("math-drill-offline-") && key !== STATIC_CACHE)
-      .map((key) => caches.delete(key))
-  );
+  const previous = (await caches.keys()).filter((key) => key.startsWith("math-drill-offline-") && key !== STATIC_CACHE);
+  for (const name of previous) {
+    if (!name.endsWith(":static")) continue;
+    try {
+      await retainVerifiedDownloads(await caches.open(name), name.slice(0, -":static".length), cache);
+    } catch {
+      // A missing or unreadable older cache must not block activation of a complete app.
+    }
+  }
+  await Promise.all(previous.map((key) => caches.delete(key)));
+}
+
+async function retainVerifiedDownloads(previous, version, current) {
+  const ready = await previous.match(`/__${version}-ready`);
+  if (!ready || await ready.text() !== version) return;
+
+  // Inspect only previously requested files, one at a time to bound memory for large packs.
+  for (const request of await previous.keys()) {
+    const url = new URL(request.url);
+    const expected = OPTIONAL_DOWNLOAD_HASHES[url.pathname];
+    if (!expected || url.origin !== self.location.origin || url.search || url.hash) continue;
+    try {
+      const response = await previous.match(request);
+      if (!response || response.status !== 200 || response.redirected || !isCacheable(response)) continue;
+      const bytes = await response.clone().arrayBuffer();
+      const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+      const actual = Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
+      if (actual === expected) await current.put(url.pathname, response);
+    } catch {
+      // Quota and verification failures affect only this optional download.
+    }
+  }
 }
 
 async function cacheFirst(request, cacheKey) {

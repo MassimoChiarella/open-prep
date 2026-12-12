@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { createHash, webcrypto } from "node:crypto";
 import path from "node:path";
 import vm from "node:vm";
 
@@ -15,6 +16,44 @@ const currentReadyKey = `/__${cacheVersion}-ready`;
 const previousCacheName = "math-drill-offline-previous:static";
 
 describe("service worker cache lifecycle", () => {
+  it("carries forward only requested, verified downloads from a ready app cache", async () => {
+    const example = "/question-pack-example.mathdrill.json";
+    const catalog = "/community-packs/catalog.v1.json";
+    const changed = "/question-pack-starter.mathdrill.json";
+    const unseen = "/question-pack-author-guide.md";
+    const fetchMock = vi.fn().mockRejectedValue(new TypeError("offline"));
+    const hash = createHash("sha256").update("unchanged").digest("hex");
+    const harness = createHarness({
+      fetch: fetchMock,
+      downloads: { [example]: hash, [catalog]: hash, [changed]: hash, [unseen]: hash }
+    });
+    await harness.put(previousCacheName, "/__math-drill-offline-previous-ready", new Response("math-drill-offline-previous"));
+    await harness.put(previousCacheName, example, new Response("unchanged"));
+    await harness.put(previousCacheName, catalog, new Response("unchanged"));
+    await harness.put(previousCacheName, changed, new Response("previous version"));
+    await harness.put(previousCacheName, "/removed.md", new Response("unchanged"));
+    await harness.put("math-drill-offline-incomplete:static", unseen, new Response("unchanged"));
+    await harness.dispatchLifetimeEvent("install");
+    expect(await harness.match(currentCacheName, example)).toBeUndefined();
+    await harness.dispatchLifetimeEvent("activate");
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(await harness.cacheNames()).toEqual([currentCacheName]);
+    for (const path of [example, catalog]) expect(await (await harness.dispatchFetch(path, "cors")).text()).toBe("unchanged");
+    for (const path of [changed, unseen, "/removed.md"]) expect(await harness.match(currentCacheName, path)).toBeUndefined();
+  });
+
+  it("activates the verified core even when copying an optional download exceeds quota", async () => {
+    const path = "/question-pack-v3.schema.json";
+    const harness = createHarness({ downloads: { [path]: createHash("sha256").update("download").digest("hex") } });
+    await harness.put(previousCacheName, "/__math-drill-offline-previous-ready", new Response("math-drill-offline-previous"));
+    await harness.put(previousCacheName, path, new Response("download"));
+    await harness.dispatchLifetimeEvent("install");
+    harness.failRuntimeCache("put");
+    await harness.dispatchLifetimeEvent("activate");
+    expect(await harness.match(currentCacheName, "/")).toBeDefined();
+    expect(await harness.match(currentCacheName, path)).toBeUndefined();
+  });
+
   it.each(["worker", "sharedworker"] as const)("preserves requested bootstrap parameters for a cached %s", async (destination) => {
     const pathname = "/_next/static/chunks/turbopack-worker.js";
     const harness = createHarness({ precacheDependencies: [pathname], fetch: vi.fn().mockRejectedValue(new TypeError("offline")) });
@@ -281,6 +320,7 @@ describe("service worker cache lifecycle", () => {
 });
 
 interface HarnessOptions {
+  downloads?: Record<string, string>;
   failNewCacheAddAll?: boolean;
   failPrecacheUrl?: string;
   precacheDependencies?: string[];
@@ -299,6 +339,7 @@ function createHarness(options: HarnessOptions = {}) {
   });
   const context = vm.createContext({
     caches: cacheStorage,
+    crypto: webcrypto,
     console,
     Error,
     fetch: fetchMock,
@@ -314,7 +355,9 @@ function createHarness(options: HarnessOptions = {}) {
     TypeError,
     URL
   });
-  const source = workerSource.replace("const PRECACHED_URLS = [", `const PRECACHED_URLS = [${(options.precacheDependencies ?? []).map((url) => `${JSON.stringify(url)},`).join("")}`);
+  const source = workerSource
+    .replace("const OPTIONAL_DOWNLOAD_HASHES = {};", `const OPTIONAL_DOWNLOAD_HASHES = ${JSON.stringify(options.downloads ?? {})};`)
+    .replace("const PRECACHED_URLS = [", `const PRECACHED_URLS = [${(options.precacheDependencies ?? []).map((url) => `${JSON.stringify(url)},`).join("")}`);
   vm.runInContext(source, context, { filename: "public/sw.js" });
 
   return {
@@ -418,6 +461,10 @@ class MockCache {
         : `cached ${url}`;
       await this.put(url, new Response(body, { headers: { "Content-Type": "text/html; charset=utf-8" } }));
     }
+  }
+
+  async keys(): Promise<Request[]> {
+    return Array.from(this.responses.keys(), (url) => new Request(url));
   }
 
   async match(key: RequestInfo | URL): Promise<Response | undefined> {

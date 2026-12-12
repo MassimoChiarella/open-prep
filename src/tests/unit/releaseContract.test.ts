@@ -107,9 +107,15 @@ describe("release output freshness", () => {
     await writeFile(path.join(outputDirectory, "__next._full.txt"), "navigation payload");
     await writeFile(path.join(outputDirectory, "index.txt"), "root navigation payload");
     await writeFile(path.join(outputDirectory, "authoring.md"), "optional download");
+    await mkdir(path.join(outputDirectory, "community-packs", "example"), { recursive: true });
+    await writeFile(path.join(outputDirectory, "community-packs", "catalog.v1.json"), "catalog");
+    await writeFile(path.join(outputDirectory, "community-packs", "example", "pack.mathdrill.json"), "optional pack");
+    await writeFile(path.join(outputDirectory, "community-packs", "example", "review.json"), "internal review");
     await writeFile(path.join(outputDirectory, "sw.js"), [
       'const CACHE_VERSION = "math-drill-offline-development";',
-      "const RECOMMENDED_AUTHORING_ARTIFACT_URLS = [];",
+      'const RECOMMENDED_AUTHORING_ARTIFACT_URLS = ["/authoring.md"];',
+      "const ADVANCED_AUTHORING_ARTIFACT_URLS = [];",
+      "const OPTIONAL_DOWNLOAD_HASHES = {};",
       'const PRECACHED_URLS = ["/", "/404.html", "/manifest.webmanifest"];'
     ].join("\n"));
 
@@ -123,6 +129,12 @@ describe("release output freshness", () => {
       expect(generatedWorker).toContain(`"/${asset}"`);
     }
     expect(state.corePaths).not.toContain("authoring.md");
+    expect(state.corePaths).not.toContain("community-packs/catalog.v1.json");
+    expect(JSON.parse(generatedWorker.match(/^const OPTIONAL_DOWNLOAD_HASHES = (.+);$/m)![1])).toEqual({
+      "/authoring.md": sha256("optional download"),
+      "/community-packs/catalog.v1.json": sha256("catalog"),
+      "/community-packs/example/pack.mathdrill.json": sha256("optional pack")
+    });
     expect(state.corePaths.some((asset: string) => asset.endsWith(".map"))).toBe(false);
     expect(generatedWorker).not.toContain(".map");
     for (const map of ["lazy.js.map", "app.css.map"]) {

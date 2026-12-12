@@ -33,7 +33,7 @@ if (command === "worker") {
     ))
     .map((entry) => `/${entry.path}`);
   const precacheUrls = [...new Set([...readCorePrecacheUrls(workerSource), ...dependencyUrls])].sort();
-  const generatedWorkerSource = workerSource.replace(
+  const generatedWorkerSource = withOptionalDownloadHashes(workerSource, inventory).replace(
     /const PRECACHED_URLS = \[[\s\S]*?\];/,
     `const PRECACHED_URLS = ${JSON.stringify(precacheUrls, null, 2)};`
   );
@@ -129,6 +129,20 @@ async function removeGeneratedNextSourceMaps() {
 
 function readCorePrecacheUrls(workerSource) {
   return [...new Set(readStringArray(workerSource, "PRECACHED_URLS"))].sort();
+}
+
+function withOptionalDownloadHashes(source, inventory) {
+  const declaration = /^const OPTIONAL_DOWNLOAD_HASHES = .*;$/m;
+  if (!declaration.test(source)) return source;
+  const downloads = new Set([
+    ...readStringArray(source, "RECOMMENDED_AUTHORING_ARTIFACT_URLS"),
+    ...readStringArray(source, "ADVANCED_AUTHORING_ARTIFACT_URLS"),
+    "/community-packs/catalog.v1.json"
+  ]);
+  const hashes = Object.fromEntries(inventory
+    .filter(({ path }) => downloads.has(`/${path}`) || (path.startsWith("community-packs/") && path.endsWith("/pack.mathdrill.json")))
+    .map(({ path, sha256 }) => [`/${path}`, sha256]));
+  return source.replace(declaration, () => `const OPTIONAL_DOWNLOAD_HASHES = ${JSON.stringify(hashes)};`);
 }
 
 function readStringArray(source, name) {
