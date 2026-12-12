@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 
 import { createOfflineOrigin } from "@/tests/e2e/helpers/offlineOrigin";
 
-test("complete backup preparation and download work with the bundled worker offline", { tag: "@browser-smoke" }, async ({ baseURL, browserName, context, page }) => {
+test("@release-check complete backup preparation, download, restore and reopening work offline", { tag: "@browser-smoke" }, async ({ baseURL, browserName, context, page }) => {
   // WebKit's offline emulation blocks service-worker delivery; stop an isolated origin instead.
   const isolated = browserName === "webkit" ? await createOfflineOrigin(baseURL!) : undefined;
   try {
@@ -10,6 +10,11 @@ test("complete backup preparation and download work with the bundled worker offl
     await page.evaluate(async () => { await navigator.serviceWorker.ready; });
     await page.reload();
     await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+    const origin = new URL(page.url()).origin;
+    expect(await page.evaluate(async () => ({
+      settings: Boolean(await caches.match("/settings/")),
+      legacyWorker: Boolean(await caches.match("/backup-json-worker.js"))
+    }))).toEqual({ settings: true, legacyWorker: false });
     if (isolated === undefined) await context.setOffline(true);
     else {
       await isolated.close();
@@ -30,10 +35,24 @@ test("complete backup preparation and download work with the bundled worker offl
     if (stream === null) throw new Error("Prepared backup download was unavailable.");
     const chunks: Buffer[] = [];
     for await (const chunk of stream) chunks.push(Buffer.from(chunk));
-    const backup = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    const buffer = Buffer.concat(chunks);
+    const backup = JSON.parse(buffer.toString("utf8"));
     expect(backup.format).toBe("open-prep-complete-backup");
     expect(backup.selectedScopes).toEqual(["progress"]);
     expect(backup.checksum.algorithm).toBe("SHA-256");
+    await page.getByLabel("Choose a complete backup file", { exact: true }).setInputFiles({
+      name: "offline-restore.json", mimeType: "application/json", buffer
+    });
+    const restore = page.getByTestId("complete-backup-restore-preview");
+    await expect(restore).toBeVisible();
+    await restore.getByRole("checkbox").check();
+    await restore.getByRole("button", { name: "Restore Selected Sections" }).click();
+    await expect(page).toHaveURL(`${origin}/`);
+    const reopened = await context.newPage();
+    await reopened.goto(`${origin}/settings/`);
+    await reopened.getByTestId("settings-local-data").locator(":scope > summary").click();
+    await expect(reopened.getByLabel("Choose a complete backup file", { exact: true })).toBeEnabled();
+    await reopened.close();
   } finally {
     await isolated?.close();
   }

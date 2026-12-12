@@ -138,6 +138,8 @@ describe("PWA install metadata", () => {
 
     expect(missingRoutes).toEqual([]);
     expect(precachedUrls).toContain("/exhibits/sprint/");
+    expect(precachedUrls).not.toContain("/backup-json-worker.js");
+    expect(existsSync(path.join(process.cwd(), "public", "backup-json-worker.js"))).toBe(false);
   });
 
   it("keeps every authoring artifact out of core precache and available on demand", () => {
