@@ -172,7 +172,7 @@ test("@browser-smoke @release-check Market Sizing keeps estimates on Back and wa
   await page.getByLabel("Final answer (Currency)").fill("$2.628B");
   await button(page, "Submit Answer").click();
   await page.getByLabel("Interpretation").selectOption("plausible");
-  const notes = page.getByLabel("Notes", { exact: true });
+  const notes = page.getByRole("textbox", { name: "Notes", exact: true });
   await notes.fill("Synthetic estimate note");
   await failNextWrite(page, "market_sizing_attempts");
   await button(page, "Score Draft").click();
