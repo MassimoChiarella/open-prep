@@ -3,7 +3,7 @@
 import { NumericAnswerInput } from "@/components/NumericAnswerInput";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { EmptyState } from "@/components/EmptyState";
 import { LocalSaveNotice } from "@/components/LocalSaveNotice";
@@ -22,6 +22,7 @@ import type { UnitType } from "@/lib/domain";
 import { formatLabel } from "@/lib/format";
 import { createIndexedDbAppStorage } from "@/lib/storage/indexedDbAppStorage";
 import type { AppStorage } from "@/lib/storage/appStorageTypes";
+import { maxStoredStringLength } from "@/lib/validation/inputLimits";
 
 interface MarketSizingGuidedFormProps {
   storageFactory?: () => AppStorage;
@@ -62,6 +63,7 @@ export function MarketSizingGuidedForm({
   const [reviewedScore, setReviewedScore] = useState<MarketSizingAttemptScore>();
   const [reviewStatus, setReviewStatus] = useState<string | undefined>();
   const [saveStatus, setSaveStatus] = useState<AttemptSaveStatus>("idle");
+  const noteTooLong = draft.note.length > maxStoredStringLength;
   const [acceptWithinTenPercent, setAcceptWithinTenPercent] = useState(false);
   const stageHeadingRef = useRef<HTMLHeadingElement>(null);
   const shouldFocusStageRef = useRef(false);
@@ -149,23 +151,19 @@ export function MarketSizingGuidedForm({
     setSaveStatus("idle");
   }
 
-  const handleTemplateChange = useCallback(
-    (nextTemplateId: string) => {
-      attemptRevision.current += 1;
-      pendingAttempt.current = undefined;
-      const nextTemplate = templates.find((template) => template.id === nextTemplateId);
-
-      setSelectedTemplateId(nextTemplateId);
-      setDraft(createEmptyDraft(nextTemplate));
-      setActiveStage(0);
-      setFurthestStage(0);
-      setHasScored(false);
-      setReviewStatus(undefined);
-      setSaveStatus("idle");
-      startedAtRef.current = new Date().toISOString();
-    },
-    [templates]
-  );
+  function startDraft(template: MarketSizingTemplate, focus = false) {
+    const hasUnsavedWork = saveStatus !== "saved" && (
+      draft.finalAnswer !== "" || draft.interpretationId !== "" || draft.note !== "" ||
+      Object.values(draft.stepValues).some(Boolean)
+    );
+    if (hasUnsavedWork && !window.confirm(t("Discard this draft? Your unsaved changes will be lost."))) return;
+    setSelectedTemplateId(template.id);
+    updateDraft(() => createEmptyDraft(template));
+    shouldFocusStageRef.current = focus;
+    setActiveStage(0);
+    setFurthestStage(0);
+    startedAtRef.current = new Date().toISOString();
+  }
 
   if (selectedTemplate === undefined) {
     return (
@@ -194,7 +192,10 @@ export function MarketSizingGuidedForm({
             {t("Prompt")}
             <select
               className="h-11 w-full min-w-0 rounded-md border border-ink/50 bg-white px-3 text-sm font-medium text-ink outline-none transition focus:border-teal"
-              onChange={(event) => handleTemplateChange(event.currentTarget.value)}
+              onChange={(event) => {
+                const selected = templates.find((template) => template.id === event.currentTarget.value);
+                if (selected !== undefined && selected.id !== selectedTemplate.id) startDraft(selected);
+              }}
               value={selectedTemplate.id}
             >
               {templates.map((template) => (
@@ -233,7 +234,7 @@ export function MarketSizingGuidedForm({
           onSubmit={(event) => {
             event.preventDefault();
 
-            if (activeStage !== 3 || saveStatus === "saving") {
+            if (activeStage !== 3 || saveStatus === "saving" || noteTooLong) {
               return;
             }
 
@@ -432,7 +433,8 @@ export function MarketSizingGuidedForm({
               <label className="grid min-w-0 gap-2 text-sm font-medium text-ink/80">
                 {t("Notes")}
                 <textarea
-                  aria-describedby="market-sizing-note-shared-device-disclosure"
+                  aria-describedby={noteTooLong ? "market-sizing-note-limit market-sizing-note-shared-device-disclosure" : "market-sizing-note-shared-device-disclosure"}
+                  aria-invalid={noteTooLong}
                   className="min-h-28 w-full min-w-0 rounded-md border border-ink/50 bg-white px-3 py-2 text-base text-ink outline-none transition placeholder:text-ink/65 focus:border-teal"
                   dir="auto"
                   onChange={(event) => {
@@ -444,6 +446,11 @@ export function MarketSizingGuidedForm({
                   value={draft.note}
                 />
               </label>
+              {noteTooLong ? (
+                <p className="text-sm font-medium text-ink" id="market-sizing-note-limit" role="alert">
+                  {t("Use 100,000 characters or fewer for notes.")}
+                </p>
+              ) : null}
               <div
                 className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2 border-s-2 border-coral bg-coral/10 px-3 py-3 [overflow-wrap:anywhere]"
                 id="market-sizing-note-shared-device-disclosure"
@@ -465,7 +472,8 @@ export function MarketSizingGuidedForm({
                   {t("Back to Final Answer")}
                 </button>
                 <button
-                  aria-disabled={saveStatus === "saving"}
+                  aria-disabled={saveStatus === "saving" || noteTooLong}
+                  disabled={noteTooLong}
                   className="inline-flex min-h-11 items-center justify-center rounded-md bg-teal px-4 text-sm font-semibold text-white transition hover:bg-ink aria-disabled:cursor-wait aria-disabled:bg-ink/70"
                   type="submit"
                 >
@@ -473,12 +481,7 @@ export function MarketSizingGuidedForm({
                 </button>
                 <button
                   className="inline-flex min-h-11 items-center justify-center rounded-md border border-ink/50 px-4 text-sm font-semibold text-ink transition hover:border-teal"
-                  onClick={() => {
-                    updateDraft(() => createEmptyDraft(selectedTemplate));
-                    setFurthestStage(0);
-                    goToStage(0);
-                    startedAtRef.current = new Date().toISOString();
-                  }}
+                  onClick={() => startDraft(selectedTemplate, true)}
                   type="button"
                 >
                   {t("Reset")}
@@ -966,6 +969,7 @@ function fieldForStep(
     return (
       <textarea
         aria-label={step.label}
+        maxLength={maxStoredStringLength}
         className="min-h-24 w-full min-w-0 max-w-full rounded-md border border-ink/50 bg-white px-3 py-2 text-base text-ink outline-none transition placeholder:text-ink/65 focus:border-teal"
         dir="auto"
         onChange={(event) => onChange(event.currentTarget.value)}

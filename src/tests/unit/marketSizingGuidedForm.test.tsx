@@ -8,9 +8,49 @@ import type { MarketSizingTemplate } from "@/features/market-sizing/marketSizing
 import { MemoryAppStorage } from "@/tests/unit/memoryAppStorage";
 import { renderWithI18n, resetI18nTestState } from "@/tests/renderWithStoredLocale";
 
-afterEach(resetI18nTestState);
+afterEach(() => {
+  vi.restoreAllMocks();
+  resetI18nTestState();
+});
 
 describe("MarketSizingGuidedForm", () => {
+  it("preserves all review work when discarding a draft is cancelled, then permits a confirmed switch", () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    render(<MarketSizingGuidedForm templates={marketSizingTemplates} />);
+    prepareCoffeeEstimate();
+    fireEvent.change(screen.getByLabelText("Notes"), { target: { value: "Check again" } });
+    const prompt = screen.getByLabelText("Prompt");
+    const changePrompt = () => fireEvent.change(prompt, { target: { value: marketSizingTemplates[1].id } });
+    changePrompt();
+    fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(prompt).toHaveValue(marketSizingTemplates[0].id);
+    expect(screen.getByLabelText("Notes")).toHaveValue("Check again");
+    expect(screen.getByLabelText("Interpretation")).toHaveValue("plausible");
+    confirm.mockReturnValue(true);
+    changePrompt();
+    expect(prompt).toHaveValue(marketSizingTemplates[1].id);
+    expect(screen.queryByLabelText("Notes")).not.toBeInTheDocument();
+  });
+
+  it("allows overlong notes to be corrected before attempting a write", async () => {
+    const storage = new MemoryAppStorage();
+    render(<MarketSizingGuidedForm storageFactory={() => storage} templates={marketSizingTemplates} />);
+    prepareCoffeeEstimate();
+    const note = screen.getByLabelText("Notes");
+    const score = screen.getByRole("button", { name: "Score Draft" });
+    fireEvent.change(note, { target: { value: "a".repeat(100001) } });
+    expect(note).toHaveAttribute("aria-invalid", "true");
+    expect(note).toHaveAccessibleDescription(/100,000 characters/);
+    expect(score).toBeDisabled();
+    fireEvent.submit(score.closest("form")!);
+    expect(storage.peekAll("market_sizing_attempts")).toHaveLength(0);
+    fireEvent.change(note, { target: { value: "a".repeat(100000) } });
+    fireEvent.click(score);
+    await screen.findByText("Score 100/100 saved on this device.");
+    expect(storage.peekAll("market_sizing_attempts")[0].note).toHaveLength(100000);
+  });
+
   it("retries the same completed estimate after an uncertain save", async () => {
     const storage = new MemoryAppStorage();
     const originalPut = storage.put.bind(storage);
@@ -58,6 +98,7 @@ describe("MarketSizingGuidedForm", () => {
   });
 
   it.each(["prompt", "notes"])("ignores an old estimate save after changing %s", async (change) => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
     const storage = new MemoryAppStorage();
     let release!: () => void;
     const pending = new Promise<void>((resolve) => { release = resolve; });
@@ -281,12 +322,16 @@ function completeCoffeeAssumptions(cupsPerDay = "1"): void {
   fireEvent.click(screen.getByLabelText("Sense-check completed"));
 }
 
-function submitCoffeeEstimate(): void {
+function prepareCoffeeEstimate(): void {
   completeCoffeeAssumptions();
   fireEvent.click(screen.getByRole("button", { name: "Continue to Calculation" }));
   fireEvent.click(screen.getByRole("button", { name: "Continue to Final Answer" }));
   fireEvent.change(screen.getByLabelText("Final answer (Currency)"), { target: { value: "$2.628B" } });
   fireEvent.click(screen.getByRole("button", { name: "Submit Answer" }));
   fireEvent.change(screen.getByLabelText("Interpretation"), { target: { value: "plausible" } });
+}
+
+function submitCoffeeEstimate(): void {
+  prepareCoffeeEstimate();
   fireEvent.click(screen.getByRole("button", { name: "Score Draft" }));
 }
