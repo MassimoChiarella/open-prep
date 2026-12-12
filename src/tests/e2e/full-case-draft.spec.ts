@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import type { PracticeRecord } from "../../features/case-practice/practiceTypes";
 import { appDatabaseName, appDatabaseVersion } from "../../lib/storage/appStorageTypes";
 
-test("full-case browser Back keeps unsaved text on cancel and leaves on acceptance", async ({ page }) => {
+test("full-case browser Back keeps unsaved text on cancel and leaves on acceptance", { tag: "@browser-smoke" }, async ({ page }) => {
   await page.goto("/case-practice/");
   await page.getByRole("link", { name: /Full Case/ }).first().click();
   const question = page.getByRole("textbox", { name: "Question 1", exact: true });
