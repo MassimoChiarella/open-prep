@@ -5,6 +5,7 @@ import type {
   PrepProfileRecord
 } from "@/features/case-practice/practiceTypes";
 import type { PracticeAttemptSummary, ProgressSummary } from "@/features/progress/progressAggregation";
+import type { QuestionPackRecord } from "@/lib/storage/appStorageTypes";
 import { compareAbsoluteTimestamps } from "@/lib/storage/storedTimestamps";
 
 export const minimumWeeklySessions = 1;
@@ -35,6 +36,7 @@ export interface PrepAttemptSummary {
 
 export interface PrepPlanInput {
   attempts: readonly PracticeAttemptRecord[] | PrepAttemptSummary;
+  availableFocuses?: ReadonlySet<PrepPlanFocusId>;
   profile: Omit<PrepPlanProfile, "targetFirms">;
   progress: ProgressSummary;
   today: string;
@@ -175,8 +177,43 @@ const moduleFocusIds: ReadonlyArray<readonly [PracticeModuleId, PrepPlanFocusId]
   ["fit", "fit"]
 ];
 
+export function selectedPrepPlanFocuses(packs: readonly (QuestionPackRecord | undefined)[]): Set<PrepPlanFocusId> {
+  const available = new Set<PrepPlanFocusId>();
+  for (const pack of packs) {
+    if (!pack) continue;
+    switch (pack.kind) {
+      case "fixed_numeric":
+        if (pack.questions.length) available.add("drills");
+        break;
+      case "generated_template":
+        if (pack.templates.length) available.add("drills");
+        break;
+      case "exhibit":
+        if (pack.datasets.length) available.add("exhibits");
+        break;
+      case "market_sizing":
+        if (pack.templates.length) available.add("market_sizing");
+        break;
+      case "benchmark":
+        if (pack.benchmarks.length) available.add("benchmark");
+        break;
+      case "case_practice":
+        if (pack.brainstormingPrompts?.length) available.add("brainstorming");
+        if (pack.fitPrompts?.length) available.add("fit");
+        if (pack.fullCases?.length) available.add("full_case");
+        if (pack.lessons?.length) available.add("lessons");
+        if (pack.questioningPrompts?.length) available.add("questioning");
+        if (pack.structuringPrompts?.length) available.add("structuring");
+        if (pack.synthesisPrompts?.length) available.add("synthesis");
+        break;
+    }
+  }
+  return available;
+}
+
 export function scorePreparationPriorities(input: PrepPlanInput): PrepPlanPriority[] {
-  const priorities = focusDefinitions.map((definition) => ({
+  const available = focusDefinitions.filter(({ id }) => input.availableFocuses?.has(id) ?? true);
+  const priorities = available.map((definition) => ({
     definition,
     evidence: [] as Evidence[],
     score: definition.baseScore[input.profile.experienceLevel]
@@ -191,7 +228,8 @@ export function scorePreparationPriorities(input: PrepPlanInput): PrepPlanPriori
     }
   };
 
-  if (input.progress.isEmpty) {
+  if (input.progress.dashboard.totalQuestionsAnswered === 0 &&
+      input.progress.wholeProductActivity.benchmarks.completedResultCount === 0) {
     addEvidence("benchmark", 60, "You have no saved baseline yet, so start with a benchmark.");
     addEvidence("lessons", 35, "You have no saved math history yet, so establish the core methods first.");
     addEvidence("drills", 35, "You have no saved math history yet, so build an initial accuracy sample.");
@@ -274,7 +312,7 @@ export function scorePreparationPriorities(input: PrepPlanInput): PrepPlanPriori
 
 export function createWeeklyPrepRoadmap(input: PrepPlanInput): WeeklyPrepRoadmap {
   const priorities = scorePreparationPriorities(input);
-  const totalSessions = clampWeeklySessions(input.profile.weeklySessions);
+  const totalSessions = priorities.length === 0 ? 0 : clampWeeklySessions(input.profile.weeklySessions);
   const itemCount = Math.min(4, totalSessions, priorities.length);
   const items: WeeklyPrepItem[] = priorities.slice(0, itemCount).map((priority) => ({
     ...priority,

@@ -1,13 +1,45 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { StrictMode } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { brightCartFullCase } from "@/data/casePractice/fullCaseSimulations";
 import { PrepPlanView } from "@/features/case-practice/plan/PrepPlanView";
 import * as prepPlan from "@/features/case-practice/plan/prepPlan";
+import { questionPackPoolPreferenceStorageKey, writeQuestionPackPoolPreference } from "@/features/question-packs/questionPackPoolPreference";
 import { publishLocalDataInvalidation } from "@/features/settings/localDataInvalidation";
 import { MemoryAppStorage } from "@/tests/unit/memoryAppStorage";
 
+afterEach(() => window.localStorage.removeItem(questionPackPoolPreferenceStorageKey));
+
 describe("PrepPlanView", () => {
+  it("lists only the chosen exhibits and keeps profile edits when the pool changes in another tab", async () => {
+    const storage = new MemoryAppStorage();
+    await storage.put("question_packs", {
+      id: "exhibits-only", title: "Exhibits", kind: "exhibit", format: "math-drill-question-pack",
+      schemaVersion: 2, packVersion: "1.0", importedAt: "2026-12-12T00:00:00Z", datasets: [brightCartFullCase.exhibit]
+    });
+    writeQuestionPackPoolPreference({ mode: "selected_only", selectedPackIds: ["missing", "exhibits-only"] });
+    render(<PrepPlanView storageFactory={() => storage} />);
+    const roadmap = await screen.findByRole("region", { name: "This week" });
+    expect(within(roadmap).getByText("5 sessions across 1 focus")).toBeVisible();
+    expect(within(roadmap).getByRole("link", { name: "Open Exhibit analysis" })).toHaveAttribute("href", "/exhibits");
+    fireEvent.click(screen.getByText("Browse all ranked practice areas"));
+    expect(within(roadmap).getAllByRole("link")).toHaveLength(2);
+    const firms = screen.getByRole("textbox", { name: /^Target firms/ });
+    fireEvent.change(firms, { target: { value: "Unsaved firm" } });
+    const changePool = (mode: "selected_only" | "built_in_and_selected") => act(() => {
+      writeQuestionPackPoolPreference({ mode, selectedPackIds: ["missing"] });
+      window.dispatchEvent(new StorageEvent("storage", { key: questionPackPoolPreferenceStorageKey }));
+    });
+    changePool("selected_only");
+    expect(await screen.findByRole("link", { name: "Question Pool Settings" })).toHaveAttribute("href", "/settings#question-pool-settings");
+    expect(screen.queryByText("Browse all ranked practice areas")).not.toBeInTheDocument();
+    expect(firms).toHaveValue("Unsaved firm");
+    changePool("built_in_and_selected");
+    expect(await screen.findByRole("link", { name: "Open Benchmark" })).toBeVisible();
+    expect(firms).toHaveValue("Unsaved firm");
+  });
+
   it("reuses the history snapshot and skips ranking edits to reference-only firms", async () => {
     const storage = new MemoryAppStorage();
     const summary = vi.spyOn(prepPlan, "summarizeOrderedAttempts");

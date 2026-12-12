@@ -1,17 +1,60 @@
+import { readFileSync } from "node:fs";
+
 import { describe, expect, it } from "vitest";
 
 import type { PracticeAttemptRecord, PracticeModuleId } from "@/features/case-practice/practiceTypes";
 import {
   createWeeklyPrepRoadmap,
   scorePreparationPriorities,
+  selectedPrepPlanFocuses,
   type PrepPlanInput,
   type PrepPlanProfile
 } from "@/features/case-practice/plan/prepPlan";
 import { loadProgressSummary, type ProgressSummary } from "@/features/progress/progressAggregation";
 import { createWholeProductActivitySummary } from "@/features/progress/wholeProductActivity";
+import type { QuestionPackRecord } from "@/lib/storage/appStorageTypes";
 import { MemoryAppStorage } from "@/tests/unit/memoryAppStorage";
 
 describe("preparation roadmap", () => {
+  it("keeps a first benchmark when only the profile was saved and credits an existing benchmark", async () => {
+    const storage = new MemoryAppStorage();
+    await storage.put("practice_records", {
+      id: "prep-profile", kind: "prep_profile", ...profile(), targetFirms: [], updatedAt: "2026-12-12T00:00:00Z"
+    });
+    const progress = await loadProgressSummary(storage);
+    expect(progress.isEmpty).toBe(false);
+    expect(createWeeklyPrepRoadmap(input({ progress }))).toEqual(createWeeklyPrepRoadmap(input()));
+    progress.wholeProductActivity.benchmarks.completedResultCount = 1;
+    const priorities = scorePreparationPriorities(input({ progress }));
+    expect(priorities.find((item) => item.id === "benchmark")?.reason).not.toContain("no saved baseline");
+  });
+
+  it.each([
+    ["exhibit", ["exhibits"]],
+    ["market-sizing", ["market_sizing"]],
+    ["benchmark", ["benchmark"]],
+    ["template", ["drills"]],
+    ["", ["drills"]],
+    ["case-questioning", ["questioning"]],
+    ["v3-full-case", ["full_case"]],
+    ["case-practice", ["brainstorming", "fit", "full_case", "lessons", "structuring", "synthesis"]]
+  ] as const)("uses only the actual sections of the %s example", (name, expected) => {
+    const filename = name ? `question-pack-${name}-example` : "question-pack-example";
+    const pack = JSON.parse(readFileSync(`public/${filename}.mathdrill.json`, "utf8")) as QuestionPackRecord;
+    const availableFocuses = selectedPrepPlanFocuses([undefined, pack]);
+    const roadmap = createWeeklyPrepRoadmap(input({ availableFocuses }));
+    expect(roadmap.priorities.map(({ id }) => id).sort()).toEqual(expected);
+    expect(roadmap.items.every(({ id }) => availableFocuses.has(id))).toBe(true);
+    expect(roadmap.items.reduce((count, item) => count + item.sessions, 0)).toBe(5);
+  });
+
+  it("assigns no sessions to an empty or uninstalled pool", () => {
+    const availableFocuses = selectedPrepPlanFocuses([undefined]);
+    expect(createWeeklyPrepRoadmap(input({ availableFocuses }))).toMatchObject({
+      items: [], priorities: [], totalSessions: 0
+    });
+  });
+
   it("prioritizes poor completed exhibit and market-sizing attempts from their actual stores", async () => {
     const poor = createWeeklyPrepRoadmap(input({ progress: await storedModuleProgress(0) }));
     const strong = createWeeklyPrepRoadmap(input({ progress: await storedModuleProgress(100) }));

@@ -3,6 +3,28 @@ import type { PartialMessageCatalog } from "@/features/i18n/i18n";
 type Translations = readonly [string, string, string, string, string, string, string, string, string];
 
 const keys: Record<string, Translations> = {
+  "No practice is available in the current question pool.": [
+    "No hay ejercicios disponibles en la selección actual de preguntas.",
+    "Aucun exercice n’est disponible dans la sélection actuelle de questions.",
+    "Im aktuellen Fragenpool sind keine Übungen verfügbar.",
+    "Não há exercícios disponíveis no conjunto de perguntas atual.",
+    "当前题库中没有可用的练习。",
+    "目前的題庫中沒有可用的練習。",
+    "現在の問題プールには利用できる練習がありません。",
+    "لا تتوفر تمارين في مجموعة الأسئلة الحالية.",
+    "वर्तमान प्रश्न समूह में कोई अभ्यास उपलब्ध नहीं है।"
+  ],
+  "Select installed packs or include built-in content to build your weekly plan.": [
+    "Selecciona paquetes instalados o incluye el contenido integrado para crear tu plan semanal.",
+    "Sélectionnez des packs installés ou incluez le contenu intégré pour créer votre programme hebdomadaire.",
+    "Wähle installierte Pakete oder die integrierten Inhalte aus, um deinen Wochenplan zu erstellen.",
+    "Selecione pacotes instalados ou inclua conteúdo integrado para criar seu plano semanal.",
+    "选择已安装的题包或加入内置内容来制定每周计划。",
+    "選擇已安裝的題包或加入內建內容來制定每週計畫。",
+    "インストール済みのパックを選ぶか、標準コンテンツを含めて週間プランを作成してください。",
+    "اختر حزمًا مثبّتة أو أضف المحتوى المدمج لإعداد خطتك الأسبوعية.",
+    "साप्ताहिक योजना बनाने के लिए इंस्टॉल किए गए पैक चुनें या पहले से मौजूद सामग्री शामिल करें।"
+  ],
   "Multiple review schedules refer to the same mistake. Keep one schedule.": [
     "Varios calendarios de repaso corresponden al mismo error. Conserva uno.",
     "Plusieurs calendriers de révision concernent la même erreur. Gardez-en un seul.",

@@ -19,13 +19,16 @@ import {
   createWeeklyPrepRoadmap,
   maximumWeeklySessions,
   minimumWeeklySessions,
+  selectedPrepPlanFocuses,
   summarizeOrderedAttempts,
   type PrepAttemptSummary,
+  type PrepPlanFocusId,
   type PrepPlanProfile,
   type WeeklyPrepRoadmap
 } from "@/features/case-practice/plan/prepPlan";
 import { loadProgressSummary, type ProgressSummary } from "@/features/progress/progressAggregation";
 import { loadBrowserProgressSummary } from "@/features/progress/browserProgress";
+import { questionPackPoolPreferenceStorageKey, readQuestionPackPoolPreference } from "@/features/question-packs/questionPackPoolPreference";
 import { subscribeToLocalDataInvalidation } from "@/features/settings/localDataInvalidation";
 import { AppStorageConflictError, type AppStorage } from "@/lib/storage/appStorageTypes";
 import { createIndexedDbAppStorage } from "@/lib/storage/indexedDbAppStorage";
@@ -67,10 +70,44 @@ export function PrepPlanView({
   const [hasSavedProfile, setHasSavedProfile] = useState(false);
   const reviewedProfile = useRef<PrepProfileRecord>();
   const [loadState, setLoadState] = useState<LoadState>({ status: "loading" });
+  const [availableFocuses, setAvailableFocuses] = useState<ReadonlySet<PrepPlanFocusId> | "loading" | undefined>("loading");
   const [saveStatus, setSaveStatus] = useState<SaveStatus>("idle");
   const saveInFlight = useRef(false);
   const lifecycleRevision = useRef(0);
   const mounted = useRef(false);
+
+  // Recheck the selected pool without reloading the profile or replacing edits made in this tab.
+  useEffect(() => {
+    let revision = 0;
+    const refresh = async () => {
+      const current = ++revision;
+      const pool = readQuestionPackPoolPreference();
+      if (pool.mode !== "selected_only") {
+        setAvailableFocuses(undefined);
+        return;
+      }
+      let storage: AppStorage | undefined;
+      try {
+        storage = storageFactory();
+        const source = storage;
+        const packs = await Promise.all(pool.selectedPackIds.map((id) => source.get("question_packs", id)));
+        if (revision === current) setAvailableFocuses(selectedPrepPlanFocuses(packs));
+      } catch {
+        if (revision === current) setAvailableFocuses(new Set());
+      } finally {
+        storage?.close();
+      }
+    };
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === questionPackPoolPreferenceStorageKey || event.key === null) void refresh();
+    };
+    void refresh();
+    window.addEventListener("storage", onStorage);
+    return () => {
+      revision += 1;
+      window.removeEventListener("storage", onStorage);
+    };
+  }, [storageFactory]);
 
   useEffect(() => {
     mounted.current = true;
@@ -129,15 +166,16 @@ export function PrepPlanView({
   const firmsTooLong = draft.targetFirms.length > maxStoredStringLength || !arePrepProfileFirmsWithinLimit(profile.targetFirms);
   const roadmap = useMemo(
     () =>
-      loadState.status === "ready"
+      loadState.status === "ready" && availableFocuses !== "loading"
         ? createWeeklyPrepRoadmap({
             attempts: loadState.attempts,
+            availableFocuses,
             profile: { experienceLevel, interviewDate, weeklySessions },
             progress: loadState.progress,
             today: loadState.today
           })
         : undefined,
-    [loadState, experienceLevel, interviewDate, weeklySessions]
+    [loadState, availableFocuses, experienceLevel, interviewDate, weeklySessions]
   );
 
   async function handleSave(event: FormEvent<HTMLFormElement>) {
@@ -179,7 +217,7 @@ export function PrepPlanView({
         title={t("Weekly Prep Plan")}
       />
 
-      {loadState.status === "loading" ? (
+      {loadState.status === "loading" || (loadState.status === "ready" && availableFocuses === "loading") ? (
         <LoadingState
           detail={t("Reading your profile and saved practice history from this browser.")}
           label={t("Building your preparation snapshot...")}
@@ -380,6 +418,15 @@ function SnapshotItem({ label, value }: { label: string; value: string }) {
 
 function WeeklyRoadmap({ roadmap }: { roadmap: WeeklyPrepRoadmap }) {
   const { formatNumber, t } = useI18n();
+  if (roadmap.items.length === 0) {
+    return (
+      <EmptyState
+        action={{ href: "/settings#question-pool-settings", label: t("Question Pool Settings") }}
+        description={t("Select installed packs or include built-in content to build your weekly plan.")}
+        title={t("No practice is available in the current question pool.")}
+      />
+    );
+  }
   return (
     <section aria-labelledby="weekly-roadmap-heading" className="grid gap-5">
       <div className="grid gap-2 sm:flex sm:items-end sm:justify-between">
