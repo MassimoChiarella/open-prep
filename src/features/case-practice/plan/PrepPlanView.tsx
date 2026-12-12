@@ -12,7 +12,6 @@ import { badgeClass, buttonClass, cx, uiInputs, uiText } from "@/components/uiSt
 import { arePrepProfileFirmsWithinLimit, loadPracticeAttempts, loadPrepProfile, prepProfileFirmsLimitMessage, savePrepProfile } from "@/features/case-practice/practiceRecords";
 import { useI18n } from "@/features/i18n/I18nProvider";
 import type {
-  PracticeAttemptRecord,
   PrepExperienceLevel,
   PrepProfileRecord
 } from "@/features/case-practice/practiceTypes";
@@ -20,6 +19,8 @@ import {
   createWeeklyPrepRoadmap,
   maximumWeeklySessions,
   minimumWeeklySessions,
+  summarizeOrderedAttempts,
+  type PrepAttemptSummary,
   type PrepPlanProfile,
   type WeeklyPrepRoadmap
 } from "@/features/case-practice/plan/prepPlan";
@@ -40,7 +41,7 @@ interface ProfileDraft {
 type LoadState =
   | { status: "error" }
   | {
-      attempts: PracticeAttemptRecord[];
+      attempts: PrepAttemptSummary;
       progress: ProgressSummary;
       status: "ready";
       today: string;
@@ -103,7 +104,7 @@ export function PrepPlanView({
           reviewedProfile.current = profile;
           setDraft(profile === undefined ? defaultDraft : toDraft(profile));
           setHasSavedProfile(profile !== undefined);
-          setLoadState({ attempts, progress, status: "ready", today: localDateKey(now) });
+          setLoadState({ attempts: summarizeOrderedAttempts(attempts), progress, status: "ready", today: localDateKey(now) });
         } catch {
           if (!controller.signal.aborted) setLoadState({ status: "error" });
         } finally {
@@ -124,18 +125,19 @@ export function PrepPlanView({
   }, [storageFactory]);
 
   const profile = useMemo(() => toPlanProfile(draft), [draft]);
+  const { experienceLevel, interviewDate, weeklySessions } = profile;
   const firmsTooLong = draft.targetFirms.length > maxStoredStringLength || !arePrepProfileFirmsWithinLimit(profile.targetFirms);
   const roadmap = useMemo(
     () =>
       loadState.status === "ready"
         ? createWeeklyPrepRoadmap({
             attempts: loadState.attempts,
-            profile,
+            profile: { experienceLevel, interviewDate, weeklySessions },
             progress: loadState.progress,
             today: loadState.today
           })
         : undefined,
-    [loadState, profile]
+    [loadState, experienceLevel, interviewDate, weeklySessions]
   );
 
   async function handleSave(event: FormEvent<HTMLFormElement>) {
@@ -324,7 +326,7 @@ export function PrepPlanView({
             </form>
 
             <PlanSnapshot
-              attempts={loadState.attempts.length}
+              attempts={loadState.attempts.count}
               firms={profile.targetFirms}
               progress={loadState.progress}
               roadmap={roadmap}

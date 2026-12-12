@@ -3,10 +3,30 @@ import { StrictMode } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { PrepPlanView } from "@/features/case-practice/plan/PrepPlanView";
+import * as prepPlan from "@/features/case-practice/plan/prepPlan";
 import { publishLocalDataInvalidation } from "@/features/settings/localDataInvalidation";
 import { MemoryAppStorage } from "@/tests/unit/memoryAppStorage";
 
 describe("PrepPlanView", () => {
+  it("reuses the history snapshot and skips ranking edits to reference-only firms", async () => {
+    const storage = new MemoryAppStorage();
+    const summary = vi.spyOn(prepPlan, "summarizeOrderedAttempts");
+    const roadmap = vi.spyOn(prepPlan, "createWeeklyPrepRoadmap");
+    try {
+      render(<PrepPlanView storageFactory={() => storage} />);
+      const firms = await screen.findByRole("textbox", { name: /^Target firms/ });
+      fireEvent.change(firms, { target: { value: "A" } });
+      fireEvent.change(firms, { target: { value: "ACME" } });
+      expect(roadmap).toHaveBeenCalledTimes(1);
+      fireEvent.change(screen.getByRole("spinbutton", { name: "Practice sessions per week" }), { target: { value: "6" } });
+      expect(roadmap).toHaveBeenCalledTimes(2);
+      expect(summary).toHaveBeenCalledTimes(1);
+    } finally {
+      summary.mockRestore();
+      roadmap.mockRestore();
+    }
+  });
+
   it("rejects a stale weekly target update without overwriting another tab's firms", async () => {
     const storage = new MemoryAppStorage();
     const profile = {

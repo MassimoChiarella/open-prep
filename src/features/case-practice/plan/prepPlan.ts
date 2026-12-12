@@ -28,9 +28,14 @@ export type PrepPlanProfile = Pick<
   "experienceLevel" | "interviewDate" | "targetFirms" | "weeklySessions"
 >;
 
+export interface PrepAttemptSummary {
+  count: number;
+  averages: ReadonlyMap<PracticeModuleId, number>;
+}
+
 export interface PrepPlanInput {
-  attempts: readonly PracticeAttemptRecord[];
-  profile: PrepPlanProfile;
+  attempts: readonly PracticeAttemptRecord[] | PrepAttemptSummary;
+  profile: Omit<PrepPlanProfile, "targetFirms">;
   progress: ProgressSummary;
   today: string;
 }
@@ -218,8 +223,11 @@ export function scorePreparationPriorities(input: PrepPlanInput): PrepPlanPriori
     addEvidence("market_sizing", 25, "Repeated unit or magnitude errors need assumption-and-scale practice.");
   }
 
+  const { averages } = "averages" in input.attempts
+    ? input.attempts
+    : summarizeOrderedAttempts([...input.attempts].sort((a, b) => compareAbsoluteTimestamps(b.completedAt, a.completedAt)));
   for (const [module, focusId] of moduleFocusIds) {
-    const average = recentAttemptAverage(input.attempts, module);
+    const average = averages.get(module);
     const title = byId.get(focusId)?.definition.title.toLowerCase() ?? focusId;
 
     if (average === undefined) {
@@ -231,7 +239,7 @@ export function scorePreparationPriorities(input: PrepPlanInput): PrepPlanPriori
     }
   }
 
-  const fullCaseAverage = recentAttemptAverage(input.attempts, "full_case");
+  const fullCaseAverage = averages.get("full_case");
   if (fullCaseAverage !== undefined && fullCaseAverage < 0.7) {
     const reason = `Your recent full-case score averages ${formatPercent(fullCaseAverage)}, so strengthen the component skills.`;
     addEvidence("structuring", 20, reason);
@@ -326,17 +334,21 @@ function addCompletedModuleEvidence(
   }
 }
 
-function recentAttemptAverage(
-  attempts: readonly PracticeAttemptRecord[],
-  module: PracticeModuleId
-): number | undefined {
-  const scores = [...attempts]
-    .filter((attempt) => attempt.module === module && attempt.maxScore > 0)
-    .sort((first, second) => compareAbsoluteTimestamps(second.completedAt, first.completedAt))
-    .slice(0, 5)
-    .map((attempt) => Math.min(1, Math.max(0, attempt.score / attempt.maxScore)));
-
-  return scores.length === 0 ? undefined : scores.reduce((sum, score) => sum + score, 0) / scores.length;
+/** loadPracticeAttempts returns newest first. Retain only the five newest valid scores per module. */
+export function summarizeOrderedAttempts(attempts: readonly PracticeAttemptRecord[]): PrepAttemptSummary {
+  const scores = new Map<PracticeModuleId, number[]>();
+  for (const attempt of attempts) {
+    if (!(attempt.maxScore > 0)) continue;
+    const recent = scores.get(attempt.module) ?? [];
+    if (recent.length >= 5) continue;
+    recent.push(Math.min(1, Math.max(0, attempt.score / attempt.maxScore)));
+    scores.set(attempt.module, recent);
+  }
+  const averages = new Map<PracticeModuleId, number>();
+  for (const [module, recent] of scores) {
+    averages.set(module, recent.reduce((sum, score) => sum + score, 0) / recent.length);
+  }
+  return { count: attempts.length, averages };
 }
 
 function calculateDaysUntilInterview(interviewDate: string | undefined, today: string): number | undefined {
