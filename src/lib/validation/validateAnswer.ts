@@ -51,9 +51,15 @@ export function validateAnswer(
     };
   }
 
-  const candidates = normalizedValueCandidates(parsedAnswer, answer.unit, options.selectedUnit);
+  const percentageValue = parsedAnswer.percentageValue ?? (
+    options.selectedUnit === "percentage" && parsedAnswer.unitHint === undefined && parsedAnswer.scaleHint === undefined
+      ? parsedAnswer.value : undefined
+  );
+  const candidates = normalizedValueCandidates(parsedAnswer, answer.unit, percentageValue);
   const matchingValue = candidates.find((value) =>
-    isWithinTolerance(value, answer.value, answer.tolerance) ||
+    (answer.unit === "percentage" && percentageValue !== undefined
+      ? matchesPercentage(percentageValue, answer)
+      : isWithinTolerance(value, answer.value, answer.tolerance)) ||
     (options.acceptWithinTenPercent === true && isWithinPercentageTolerance(value, answer.value, 0.1))
   );
   const normalizedUserValue = matchingValue ?? candidates[0];
@@ -78,26 +84,41 @@ export function validateAnswer(
 function normalizedValueCandidates(
   parsedAnswer: ParsedAnswer,
   expectedUnit: UnitType | undefined,
-  selectedUnit: UnitType | undefined
+  percentageValue: number | undefined
 ): number[] {
-  let value = parsedAnswer.value as number;
+  let value = percentageValue === undefined ? parsedAnswer.value as number : percentageValue / 100;
   if (isScaleUnit(expectedUnit) && parsedAnswer.scaleHint !== undefined) {
     value /= scaleMultiplier(expectedUnit);
   }
-  if (
-    selectedUnit === "percentage" &&
-    !parsedAnswer.isPercentageInput &&
-    parsedAnswer.unitHint === undefined &&
-    parsedAnswer.scaleHint === undefined
-  ) {
-    value /= 100;
-  }
 
   const candidates = [value];
-  if ((expectedUnit ?? "none") === "none" && parsedAnswer.isPercentageInput) {
-    candidates.push(value * 100);
+  if ((expectedUnit ?? "none") === "none" && parsedAnswer.percentageValue !== undefined) {
+    candidates.push(parsedAnswer.percentageValue);
   }
   return Array.from(new Set(candidates));
+}
+
+// Compare in the entered unit. Dividing a large whole percentage by 100
+// before grading can turn adjacent integers into indistinguishable ratios.
+function matchesPercentage(entered: number, { value, tolerance }: AnswerSpec): boolean {
+  const expected = percentagePoints(value);
+  if (!Number.isFinite(expected)) return isWithinTolerance(entered / 100, value, tolerance);
+  if (tolerance?.type === "absolute") {
+    return isWithinDelta(entered, expected, percentagePoints(tolerance.value ?? 0));
+  }
+  if (tolerance?.type === "range") {
+    return isWithinTolerance(entered, expected, {
+      type: "range",
+      min: tolerance.min === undefined ? undefined : percentagePoints(tolerance.min),
+      max: tolerance.max === undefined ? undefined : percentagePoints(tolerance.max)
+    });
+  }
+  return isWithinTolerance(entered, expected, tolerance);
+}
+
+function percentagePoints(ratio: number): number {
+  const [coefficient, exponent = "0"] = String(ratio).split("e");
+  return Number(`${coefficient}e${Number(exponent) + 2}`);
 }
 
 export function isWithinTolerance(userValue: number, correctValue: number, tolerance?: ToleranceSpec): boolean {

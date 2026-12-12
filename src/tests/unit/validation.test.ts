@@ -4,6 +4,36 @@ import type { AnswerSpec } from "@/lib/domain";
 import { validateAnswer } from "@/lib/validation/validateAnswer";
 
 describe("validateAnswer", () => {
+  it.each([1_381_050_000_000_000, 9_007_199_254_740_990, -9_007_199_254_740_990])(
+    "compares whole percentages before converting adjacent values to ratios (%s)", (points) => {
+      const value = points / 100;
+      for (const tolerance of [
+        undefined, { type: "absolute", value: 0 }, { type: "percentage", value: 0 },
+        { type: "range", min: value, max: value }
+      ] satisfies AnswerSpec["tolerance"][]) {
+        const answer: AnswerSpec = { value, unit: "percentage", tolerance };
+        for (const delta of [-1, 0, 1]) {
+          const entered = String(points + delta);
+          expect(validateAnswer(`${entered}%`, answer).isCorrect).toBe(delta === 0);
+          expect(validateAnswer(entered, answer, { selectedUnit: "percentage" }).isCorrect).toBe(delta === 0);
+        }
+      }
+    }
+  );
+
+  it("keeps authored and interview tolerances in effect for large percentages", () => {
+    const value = 13_810_500_000_000;
+    for (const tolerance of [
+      { type: "absolute", value: 0.01 },
+      { type: "range", min: value - 0.01, max: value + 0.01 }
+    ] satisfies AnswerSpec["tolerance"][]) {
+      const answer: AnswerSpec = { value, unit: "percentage", tolerance };
+      expect(validateAnswer("1381050000000001%", answer).isCorrect).toBe(true);
+      expect(validateAnswer("1381050000000002%", answer).isCorrect).toBe(false);
+      expect(validateAnswer("1381050000000002%", answer, { acceptWithinTenPercent: true }).isCorrect).toBe(true);
+    }
+  });
+
   it("does not add magnitude-dependent slack to exact safe integers", () => {
     const value = 1552 ** 5;
     for (const tolerance of [

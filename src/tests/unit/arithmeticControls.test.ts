@@ -4,11 +4,66 @@ import { starterQuestionTemplates } from "@/data/questionTemplates/starterTempla
 import { buildDrillSessionSeed } from "@/features/drills/drillSessionQuery";
 import { createDrillSession } from "@/features/drills/sessionFactory";
 import { generateCustomArithmeticQuestion } from "@/features/questions/arithmeticQuestionGenerator";
+import { formatAnswerValue } from "@/lib/answerFormatting";
 import type { DrillSettings, Question, SkillTag } from "@/lib/domain";
 import { createSeededRandom } from "@/lib/random/seededRandom";
 import { validateAnswer } from "@/lib/validation/validateAnswer";
 
 describe("operation-specific arithmetic controls", () => {
+  it.each(["none", "percentage"] as const)("bounds large decimal products and preserves their operands for %s", (unitPreference) => {
+    const drill = settings({
+      tags: ["mixed_operations"], difficulty: "expert", arithmeticTermCount: 5, arithmeticOperandSize: "large",
+      arithmeticNumberFormat: "decimal", arithmeticMixedOperators: ["multiplication"], questionCount: 50,
+      arithmeticAllowNegatives: true, unitPreference
+    });
+    const { questions } = createDrillSession({ settings: drill, seed: 0 });
+    expect(createDrillSession({ settings: drill, seed: 0 }).questions).toEqual(questions);
+    expect(new Set(questions.map((question) => question.prompt)).size).toBe(50);
+    for (const question of questions) {
+      const terms = numericTerms(question);
+      expect(terms.every((term) => !Number.isInteger(term))).toBe(true);
+      expect(terms.filter((term) => term < 0)).toHaveLength(1);
+      const coefficient = terms.reduce((product, term) => product * BigInt(Math.round(term * 100)), 1n);
+      const expected = Number(`${coefficient}e-10`);
+      expect(Math.abs(expected)).toBeLessThan(1e12);
+      expect(validateAnswer(String(expected), question.answer, { selectedUnit: unitPreference }).isCorrect).toBe(true);
+      for (const offset of [-1, -0.01, 0.01, 1]) {
+        expect(validateAnswer(String(expected + offset), question.answer, { selectedUnit: unitPreference }).isCorrect).toBe(false);
+      }
+    }
+  });
+
+  it("accepts only the exact large whole percentage from the generated product", () => {
+    const factors = [1350, 550, 800, 1550, 1500];
+    let index = 0;
+    const template = starterQuestionTemplates.find((candidate) => candidate.tags.includes("multiplication"))!;
+    const question = generateCustomArithmeticQuestion(template, settings({
+      tags: ["multiplication"], difficulty: "expert", arithmeticTermCount: 5,
+      arithmeticOperandSize: "large", arithmeticMultiplicationStyle: "multiple_50", unitPreference: "percentage"
+    }), { ...createSeededRandom("whole-percentage"), integer: () => factors[index++] / 50 });
+    expect(numericTerms(question)).toEqual(factors);
+    expect(question.answer.value).toBe(13_810_500_000_000);
+    expect(validateAnswer("1381050000000000%", question.answer).isCorrect).toBe(true);
+    expect(validateAnswer("1381050000000001%", question.answer).isCorrect).toBe(false);
+    expect(validateAnswer("1381049999999999", question.answer, { selectedUnit: "percentage" }).isCorrect).toBe(false);
+  });
+
+  it("keeps large percentage products distinguishable when the ratio itself would lose a digit", () => {
+    const drill = settings({
+      tags: ["mixed_operations"], difficulty: "expert", arithmeticTermCount: 5, arithmeticOperandSize: "large",
+      arithmeticNumberFormat: "integer", arithmeticMixedOperators: ["multiplication"], questionCount: 50,
+      unitPreference: "percentage"
+    });
+    for (const question of createDrillSession({ settings: drill, seed: "percentage-point-roundtrip" }).questions) {
+      const { answer } = question;
+      const exact = numericTerms(question).reduce((product, term) => product * BigInt(term), 1n);
+      expect(validateAnswer(`${exact}%`, answer).isCorrect).toBe(true);
+      expect(validateAnswer(formatAnswerValue(answer.value, answer.unit), answer).isCorrect).toBe(true);
+      expect(validateAnswer(`${exact - 1n}%`, answer).isCorrect).toBe(false);
+      expect(validateAnswer(`${exact + 1n}%`, answer).isCorrect).toBe(false);
+    }
+  });
+
   it("supports varied, repeatable, safe five-term expert products", () => {
     const drill = settings({
       tags: ["mixed_operations"], difficulty: "expert", arithmeticTermCount: 5, arithmeticOperandSize: "large",

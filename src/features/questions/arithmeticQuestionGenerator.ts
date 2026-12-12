@@ -77,21 +77,26 @@ export function generateCustomArithmeticQuestion(
   const expression = createExpression(operation, settings, divisionMode, random);
   const rounding = settings.arithmeticDivisionRounding ?? "nearest_0_1";
   let result = resolveResult(operation, expression, divisionMode, rounding);
-  if (!expression.operators.includes("/") && expression.values.every(Number.isInteger) &&
-      !Number.isSafeInteger(result.displayedValue)) {
+  const answerUnit = operation === "division" && divisionMode === "remainder" ? "none" : settings.unitPreference ?? "none";
+  const decimal = expression.values.some((value) => !Number.isInteger(value));
+  // Reserve four decimal places for fractional products. Whole percentages
+  // need an extra bit so neighboring answers survive storage as ratios.
+  const limit = Number.MAX_SAFE_INTEGER / (decimal ? 10_000 : answerUnit === "percentage" ? 2 : 1);
+  if (Math.abs(result.displayedValue) > limit) {
     const style = settings.arithmeticMultiplicationStyle ?? "difficulty_scaled";
     const multiple = operation === "multiplication" && style.startsWith("multiple_")
       ? Number(style.replace("multiple_", "")) : 1;
-    const maximumSteps = Math.floor(Number.MAX_SAFE_INTEGER ** (1 / expression.values.length) / multiple);
+    const maximumSteps = Math.floor(limit ** (1 / expression.values.length) / multiple);
     // Reroll only oversized factors. Clamping all of them to the same limit
     // reduces five-term expert multiplication to a single possible exercise.
     expression.values = expression.values.map((value) =>
       Math.abs(value) <= maximumSteps * multiple ? value
-        : Math.sign(value) * random.integer(Math.ceil(maximumSteps / 2), maximumSteps) * multiple
+        : Math.sign(value) * createNumberInRange(
+            Math.ceil(maximumSteps / 2), maximumSteps, decimal ? "decimal" : "integer", settings.difficulty, random
+          ) * multiple
     );
     result = resolveResult(operation, expression, divisionMode, rounding);
   }
-  const answerUnit = operation === "division" && divisionMode === "remainder" ? "none" : settings.unitPreference ?? "none";
   const answerValue = answerUnit === "percentage" ? result.displayedValue / 100 : result.displayedValue;
   const renderedExpression = renderExpression(expression);
   const hint = hintFor(operation, divisionMode, expression.useParentheses);

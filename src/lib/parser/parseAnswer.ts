@@ -10,6 +10,8 @@ export interface ParseAnswerOptions {
 export interface ParsedAnswer {
   raw: string;
   value: number | null;
+  /** The entered percentage before converting it to a ratio. */
+  percentageValue?: number;
   unitHint?: UnitType;
   scaleHint?: ScaleHint;
   isPercentageInput: boolean;
@@ -175,6 +177,7 @@ export function parseAnswer(rawInput: string, options: ParseAnswerOptions = {}):
   return {
     raw,
     value: Number.isFinite(value) ? value : null,
+    ...(hasPercent ? { percentageValue: scaledValue } : {}),
     unitHint: hasPercent ? "percentage" : hasCurrency ? "currency" : physicalUnit,
     scaleHint,
     isPercentageInput: hasPercent,
