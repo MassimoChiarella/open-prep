@@ -2,6 +2,7 @@ import {
   localDataInvalidationChannel,
   localDataInvalidationFallbackKey,
   localDataInvalidationKinds,
+  localPreferenceKeys,
   type LocalDataInvalidationKind
 } from "@/features/settings/localDataInventory";
 
@@ -11,6 +12,12 @@ export interface LocalDataInvalidationMessage {
 }
 
 export type LocalDataInvalidationDelivery = "broadcast_channel" | "storage" | "unavailable";
+
+export interface LocalDataWarning {
+  kind: LocalDataInvalidationKind;
+  failedPreferenceKeys: readonly string[];
+  tabsUnavailable: boolean;
+}
 
 interface InvalidationBroadcastChannel {
   addEventListener(type: "message", listener: (event: { data: unknown }) => void): void;
@@ -31,11 +38,12 @@ interface InvalidationStorageEventTarget {
 
 type InvalidationStorage = Pick<Storage, "removeItem" | "setItem">;
 type BroadcastChannelFactory = (name: string) => InvalidationBroadcastChannel;
-const sameTabListeners = new Set<(value: unknown) => void>();
+const sameTabListeners = new Set<(value: unknown, warning?: LocalDataWarning) => void>();
 
 export interface PublishLocalDataInvalidationOptions {
   broadcastChannelFactory?: BroadcastChannelFactory | null;
   createToken?: () => string;
+  failedPreferenceKeys?: readonly string[];
   fallbackStorage?: InvalidationStorage | null;
 }
 
@@ -49,7 +57,21 @@ export function publishLocalDataInvalidation(
   options: PublishLocalDataInvalidationOptions = {}
 ): LocalDataInvalidationDelivery {
   const message = createMessage(kind, options.createToken?.() ?? createToken());
-  for (const listener of [...sameTabListeners]) listener(message);
+  const delivery = notifyOtherTabs(message, options);
+  // Only the initiating tab needs the result. The wire message stays limited to kind and token.
+  const failedPreferenceKeys = localPreferenceKeys.filter((key) => options.failedPreferenceKeys?.includes(key));
+  const tabsUnavailable = delivery === "unavailable";
+  const warning = tabsUnavailable || failedPreferenceKeys.length > 0
+    ? { kind, failedPreferenceKeys, tabsUnavailable }
+    : undefined;
+  for (const listener of [...sameTabListeners]) listener(message, warning);
+  return delivery;
+}
+
+function notifyOtherTabs(
+  message: LocalDataInvalidationMessage,
+  options: PublishLocalDataInvalidationOptions
+): LocalDataInvalidationDelivery {
   const factory = options.broadcastChannelFactory === undefined
     ? getBroadcastChannelFactory()
     : options.broadcastChannelFactory ?? undefined;
@@ -90,14 +112,15 @@ export function publishLocalDataInvalidation(
 }
 
 export function subscribeToLocalDataInvalidation(
-  listener: (message: LocalDataInvalidationMessage) => void,
+  listener: (message: LocalDataInvalidationMessage, warning?: LocalDataWarning) => void,
   options: SubscribeToLocalDataInvalidationOptions = {}
 ): () => void {
   const seenTokens = new Set<string>();
-  const deliver = (value: unknown) => {
+  const deliver = (value: unknown, warning?: LocalDataWarning) => {
     if (!isLocalDataInvalidationMessage(value) || seenTokens.has(value.token)) return;
     seenTokens.add(value.token);
-    listener(value);
+    if (warning === undefined) listener(value);
+    else listener(value, warning);
   };
   sameTabListeners.add(deliver);
   const onMessage = (event: { data: unknown }) => deliver(event.data);

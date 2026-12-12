@@ -14,6 +14,13 @@ export const localPreferenceKeys = [
   questionPackPoolPreferenceStorageKey
 ] as const;
 
+export const preferenceLabelByStorageKey: Readonly<Record<string, string>> = {
+  [localePreferenceStorageKey]: "Language",
+  [questionPackPoolPreferenceStorageKey]: "Question pool",
+  [themePreferenceStorageKey]: "Theme",
+  [timingAccommodationPreferenceKey]: "Timing"
+};
+
 export const completeBackupLimits = {
   maxFileBytes: 40 * 1024 * 1024,
   maxNestedCollectionItems: 10_000,

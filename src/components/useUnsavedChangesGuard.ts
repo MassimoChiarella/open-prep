@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 
 const activeGuards = new Map<symbol, { message: string; interceptLinks: boolean }>();
 let guardedHistoryEntry: { href: string; state: unknown } | undefined;
@@ -32,7 +32,8 @@ export function useUnsavedNavigationGuard({ message, isDirty, interceptLinks = t
   interceptLinks?: boolean;
 }) {
   const guardId = useRef(Symbol("unsaved-work"));
-  useEffect(() => {
+  // An invalidated view must unregister before the shell starts its hard redirect.
+  useLayoutEffect(() => {
     if (!isDirty) return;
     const id = guardId.current;
     if (activeGuards.size === 0) {

@@ -8,7 +8,8 @@ import {
 } from "@/features/settings/localDataInvalidation";
 import {
   localDataInvalidationChannel,
-  localDataInvalidationFallbackKey
+  localDataInvalidationFallbackKey,
+  localPreferenceKeys
 } from "@/features/settings/localDataInventory";
 
 describe("local data invalidation", () => {
@@ -64,8 +65,31 @@ describe("local data invalidation", () => {
     expect(listener).toHaveBeenCalledWith({
       kind: "personal_data_cleared",
       token: "same-tab-token"
+    }, {
+      kind: "personal_data_cleared",
+      failedPreferenceKeys: [],
+      tabsUnavailable: true
     });
 
+    cleanup();
+  });
+
+  it("retains preference failures in the initiating tab without adding anything to the broadcast", () => {
+    const listener = vi.fn();
+    const channel = new TestBroadcastChannel();
+    const cleanup = subscribeToLocalDataInvalidation(listener, { broadcastChannelFactory: null });
+    publishLocalDataInvalidation("progress_replaced", {
+      broadcastChannelFactory: () => channel,
+      createToken: () => "restored",
+      failedPreferenceKeys: [localPreferenceKeys[0], "private text"]
+    });
+    const message = { kind: "progress_replaced", token: "restored" };
+    expect(channel.posted).toEqual([message]);
+    expect(listener).toHaveBeenCalledWith(message, {
+      kind: message.kind,
+      failedPreferenceKeys: [localPreferenceKeys[0]],
+      tabsUnavailable: false
+    });
     cleanup();
   });
 

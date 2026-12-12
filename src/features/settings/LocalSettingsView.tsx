@@ -11,10 +11,8 @@ import { getCurrentConnectionState } from "@/features/offline/OfflineStatusIndic
 import { prepareCompleteBackup } from "@/features/settings/completeBackupPreparation";
 import { prepareCompleteRestore, type PreparedCompleteRestore } from "@/features/settings/completeBackupRestorePreparation";
 import { prepareStandardProgressExport } from "@/features/settings/standardProgressPreparation";
-import { localePreferenceStorageKey } from "@/features/i18n/i18n";
 import { useI18n } from "@/features/i18n/I18nProvider";
 import { QuestionPackPoolSettings } from "@/features/question-packs/QuestionPackPoolSettings";
-import { questionPackPoolPreferenceStorageKey } from "@/features/question-packs/questionPackPoolPreference";
 import {
   completeBackupSetLimits
 } from "@/features/settings/completeBackupSet";
@@ -32,6 +30,7 @@ import { publishLocalDataInvalidation, subscribeToLocalDataInvalidation } from "
 import {
   completeBackupLimits,
   localPreferenceKeys,
+  preferenceLabelByStorageKey,
   type CompleteBackupOptionalScope
 } from "@/features/settings/localDataInventory";
 import {
@@ -53,9 +52,7 @@ import {
   requestStoragePersistence,
   type StoragePersistenceStatus
 } from "@/features/settings/storagePersistence";
-import { themePreferenceStorageKey } from "@/features/theme/theme";
 import { ThemePreferenceSelect } from "@/features/theme/ThemePreferenceSelect";
-import { timingAccommodationPreferenceKey } from "@/features/timing/timingAccommodationPreference";
 import type { DrillSettings } from "@/lib/domain";
 import { AppStorageConflictError, type AppStorage } from "@/lib/storage/appStorageTypes";
 import { createIndexedDbAppStorage } from "@/lib/storage/indexedDbAppStorage";
@@ -1361,13 +1358,6 @@ function AllClearStatusMessage({
 
   return <LocalSaveNotice detail={t(content.detail)} label={t("Clear All Saved App Data")} tone={content.tone} />;
 }
-
-const preferenceLabelByStorageKey: Readonly<Record<string, string>> = {
-  [localePreferenceStorageKey]: "Language",
-  [questionPackPoolPreferenceStorageKey]: "Question pool",
-  [themePreferenceStorageKey]: "Theme",
-  [timingAccommodationPreferenceKey]: "Timing"
-};
 
 function SettingsStat({ label, value }: { label: string; value: string }) {
   const { t } = useI18n();

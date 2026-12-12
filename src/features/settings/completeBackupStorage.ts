@@ -148,7 +148,7 @@ export async function restoreCompleteBackupFiles(
 
   const backup = await replaceValidatedCompleteBackupSet(storage, validation, options.expectedGeneration);
   const preferences = restoreCompleteBackupPreferences(backup.selectedScopes.includes("preferences") ? backup.sections.preferences : undefined, options.preferenceStorage);
-  publishLocalDataInvalidation("progress_replaced");
+  publishLocalDataInvalidation("progress_replaced", { failedPreferenceKeys: preferences.failedKeys });
   return { backup, preferences };
 }
 

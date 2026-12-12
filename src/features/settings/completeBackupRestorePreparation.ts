@@ -57,7 +57,7 @@ export async function prepareCompleteRestore(
         const metadata = await apply();
         const preferenceResult = restoreCompleteBackupPreferences(metadata.preferences);
         dispose();
-        publishLocalDataInvalidation("progress_replaced");
+        publishLocalDataInvalidation("progress_replaced", { failedPreferenceKeys: preferenceResult.failedKeys });
         return { ...metadata, preferenceResult };
       }
     } };

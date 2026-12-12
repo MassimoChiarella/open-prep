@@ -105,9 +105,10 @@ export async function clearAllSavedAppData(
     }
   }
 
-  const publisher = options.publishInvalidation ?? publishLocalDataInvalidation;
   try {
-    const delivery = await publisher("all_data_cleared");
+    const delivery = options.publishInvalidation
+      ? await options.publishInvalidation("all_data_cleared")
+      : publishLocalDataInvalidation("all_data_cleared", { failedPreferenceKeys: failedKeys });
     return {
       database: "cleared",
       invalidation: {

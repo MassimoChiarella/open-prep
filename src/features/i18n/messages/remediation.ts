@@ -3,6 +3,28 @@ import type { PartialMessageCatalog } from "@/features/i18n/i18n";
 type Translations = readonly [string, string, string, string, string, string, string, string, string];
 
 const keys: Record<string, Translations> = {
+  "Multiple review schedules refer to the same mistake. Keep one schedule.": [
+    "Varios calendarios de repaso corresponden al mismo error. Conserva uno.",
+    "Plusieurs calendriers de révision concernent la même erreur. Gardez-en un seul.",
+    "Mehrere Wiederholungspläne betreffen denselben Fehler. Behalte einen Plan.",
+    "Vários planos de revisão se referem ao mesmo erro. Mantenha apenas um.",
+    "多个复习计划指向同一处错误。请保留一个计划。",
+    "多個複習計畫指向同一項錯誤。請保留一個計畫。",
+    "同じ間違いに複数の復習予定があります。1 件だけ残してください。",
+    "ترتبط عدة جداول مراجعة بالخطأ نفسه. احتفظ بجدول واحد.",
+    "एक ही गलती के लिए कई समीक्षा कार्यक्रम हैं। एक ही रखें।"
+  ],
+  "Other open tabs could not be notified. Close or reload them before continuing.": [
+    "No se pudo avisar a las demás pestañas abiertas. Ciérralas o vuelve a cargarlas antes de continuar.",
+    "Impossible de prévenir les autres onglets ouverts. Fermez-les ou rechargez-les avant de continuer.",
+    "Andere offene Tabs konnten nicht benachrichtigt werden. Schließe sie oder lade sie neu, bevor du fortfährst.",
+    "Não foi possível avisar as outras abas abertas. Feche ou recarregue essas abas antes de continuar.",
+    "无法通知其他已打开的标签页。请关闭或重新加载这些标签页，然后再继续。",
+    "無法通知其他開啟的分頁。請先關閉或重新載入這些分頁再繼續。",
+    "他の開いているタブに通知できませんでした。閉じるか再読み込みしてから続行してください。",
+    "تعذّر إخطار علامات التبويب الأخرى المفتوحة. أغلقها أو أعد تحميلها قبل المتابعة.",
+    "अन्य खुले टैब को सूचित नहीं किया जा सका। आगे बढ़ने से पहले उन्हें बंद करें या दोबारा लोड करें।"
+  ],
   "Import contains a store outside the progress export scope.": [
     "El archivo incluye datos ajenos al progreso.",
     "Le fichier inclut des données hors du périmètre de la progression.",
