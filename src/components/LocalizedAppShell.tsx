@@ -2,6 +2,7 @@
 
 import { type ReactNode, useEffect } from "react";
 
+import { useHistoryNavigationGuard } from "@/components/useUnsavedChangesGuard";
 import { AppNav } from "@/components/AppNav";
 import { I18nProvider, LanguageSelect, useI18n } from "@/features/i18n/I18nProvider";
 import { OfflineStatusIndicator } from "@/features/offline/OfflineStatusIndicator";
@@ -17,6 +18,7 @@ export function LocalizedAppShell({ children }: { children: ReactNode }) {
 
 function AppChrome({ children }: { children: ReactNode }) {
   const { t } = useI18n();
+  useHistoryNavigationGuard();
 
   useEffect(() => subscribeToLocalDataInvalidation(() => {
     returnToNeutralRoute(window.location);

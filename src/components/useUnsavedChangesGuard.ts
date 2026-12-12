@@ -1,11 +1,19 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 const activeGuards = new Map<symbol, { message: string; interceptLinks: boolean }>();
 let guardedHistoryEntry: { href: string; state: unknown } | undefined;
 let skipBeforeUnload = false;
 let skipBeforeUnloadReset: number | undefined;
+
+/** Install once before the router can unmount a dirty view during a history traversal. */
+export function useHistoryNavigationGuard() {
+  useLayoutEffect(() => {
+    window.addEventListener("popstate", confirmHistoryNavigation, true);
+    return () => window.removeEventListener("popstate", confirmHistoryNavigation, true);
+  }, []);
+}
 
 export function useUnsavedChangesGuard(message: string) {
   const [isDirty, setIsDirty] = useState(false);
@@ -31,7 +39,6 @@ export function useUnsavedNavigationGuard({ message, isDirty, interceptLinks = t
       guardedHistoryEntry = { href: window.location.href, state: window.history.state };
       window.addEventListener("beforeunload", preventUnload);
       document.addEventListener("click", confirmSameOriginNavigation, true);
-      window.addEventListener("popstate", confirmHistoryNavigation, true);
     }
     activeGuards.set(id, { message, interceptLinks });
 
@@ -41,7 +48,6 @@ export function useUnsavedNavigationGuard({ message, isDirty, interceptLinks = t
         guardedHistoryEntry = undefined;
         window.removeEventListener("beforeunload", preventUnload);
         document.removeEventListener("click", confirmSameOriginNavigation, true);
-        window.removeEventListener("popstate", confirmHistoryNavigation, true);
       }
     };
   }, [isDirty, message, interceptLinks]);
