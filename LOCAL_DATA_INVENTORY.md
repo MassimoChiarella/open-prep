@@ -10,6 +10,8 @@ Production-only Vercel Web Analytics reports static page views with query string
 
 Database: `consulting_math_drill_tool`
 
+IndexedDB version 14 retires writers that lack the shared revision counter. Upgrading preserves existing records. The coordination store tracks a revision for saves and a generation for destructive replacements. These counters stay on the device and are excluded from backups.
+
 | Store | Data | Classification | Standard Progress Export | Complete Backup |
 | --- | --- | --- | --- | --- |
 | `drill_sessions` | Settings snapshot, question IDs, optional question/draft snapshot, responses, score, timestamps | Practice progress; answer text may be present | Included | Included with progress |
@@ -41,6 +43,8 @@ by their original schema and are disclosed during import review. Standard import
 Timing stores only the functional policy identifier, never a diagnosis or reason. Missing, invalid, and legacy timing values normalize to Standard.
 
 ## Excluded transient data
+
+- The Progress view can reuse sorted notebook records while it is mounted. A change to the database revision or generation invalidates that snapshot. Leaving the view releases its worker and cached records.
 
 - `sessionStorage` nonce keys matching `consulting-practice:<scope>:nonce` select fresh deterministic practice variants. They are not progress and are never backed up.
 - Unsaved React state, including current form drafts, unsubmitted answers, scratchpad text, and authoring-builder edits, is not backed up. An explicitly saved full-case draft is a private `practice_records` entry and follows the Private Text scope.
@@ -80,3 +84,6 @@ Every destructive action previews affected counts and requires separate explicit
 - Standard Progress Import continues to accept supported v3/v4 files.
 - Complete Backup uses its own versioned envelope and explicit section presence; it does not silently widen Standard Export.
 - Unknown future required sections or versions fail before mutation. Optional unselected sections never imply deletion.
+- Standard imports reject extra stores, including installed packs. A Complete Backup preview shows whether a section will be kept, populated, or emptied. If a selected preference cannot be read, prepare the file again after resolving the read failure or excluding preferences.
+- Review reset, clear and restore previews again after a concurrent save, even when the record counts are unchanged. Preferences use separate browser storage and may still require a retry after the database transaction succeeds.
+- Two review schedules for one mistake block Complete Backup even if they would occupy different files. Review individual records to archive and remove the extra schedule. Records with unsupported keys are listed separately and cannot be removed automatically.
