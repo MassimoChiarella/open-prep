@@ -2,6 +2,7 @@ import { starterQuestionTemplates } from "@/data/questionTemplates/starterTempla
 import { createDrillSession, type CreatedDrillSession } from "@/features/drills/sessionFactory";
 import { getEligibleQuestionTemplates } from "@/features/questions/templateSelection";
 import { deriveWeaknessDrillSettings } from "@/features/progress/weaknessAnalysis";
+import type { DrillSettings, SkillCategory } from "@/lib/domain";
 import type { StoredUserResponse } from "@/lib/storage/appStorageTypes";
 
 export const weaknessModeSourceParam = "weakness_mode";
@@ -22,20 +23,31 @@ export function buildWeaknessModeDrillHref(questionCount = 5): string {
   return `/drills/session?${params.toString()}`;
 }
 
-export function createWeaknessModeDrillSession(
+export function getWeaknessModeSettings(
   responses: readonly StoredUserResponse[],
-  options: CreateWeaknessModeDrillSessionOptions
-): CreatedDrillSession {
-  const derivedSettings = deriveWeaknessDrillSettings(responses);
+  questionCount?: number,
+  availableCategories?: readonly SkillCategory[]
+): DrillSettings {
+  const available = availableCategories === undefined ? undefined : deriveWeaknessDrillSettings(
+    responses.filter((response) => response.category !== undefined && availableCategories.includes(response.category))
+  );
+  const derivedSettings = available ?? deriveWeaknessDrillSettings(responses);
 
   if (derivedSettings === undefined) {
     throw new Error("Weakness Mode requires usable practice history.");
   }
 
-  const focusedSettings = {
+  return {
     ...derivedSettings,
-    questionCount: normalizeQuestionCount(options.questionCount)
+    questionCount: normalizeQuestionCount(questionCount)
   };
+}
+
+export function createWeaknessModeDrillSession(
+  responses: readonly StoredUserResponse[],
+  options: CreateWeaknessModeDrillSessionOptions
+): CreatedDrillSession {
+  const focusedSettings = getWeaknessModeSettings(responses, options.questionCount);
   const settings =
     focusedSettings.tags !== undefined &&
     getEligibleQuestionTemplates(starterQuestionTemplates, focusedSettings).length === 0

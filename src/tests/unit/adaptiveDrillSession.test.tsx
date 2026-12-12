@@ -33,6 +33,46 @@ vi.mock("@/features/drills/ActiveDrillSession", () => ({
 afterEach(() => window.localStorage.clear());
 
 describe("LocalDrillSessionLoader question pool", () => {
+  it.each(["daily_workout", "weakness_mode"] as const)("finds advanced-only practice for %s", async (mode) => {
+    const storage = new MemoryAppStorage();
+    const pack = fixedPack("advanced-only", "advanced");
+    pack.questions = Array.from({ length: 10 }, (_, index) => ({
+      ...pack.questions[0], difficulty: "advanced", tags: ["multiplication"], id: `advanced-${index}`
+    }));
+    await storage.put("question_packs", pack);
+    writeQuestionPackPoolPreference({ mode: "selected_only", selectedPackIds: [pack.id] });
+    if (mode === "weakness_mode") {
+      for (let index = 0; index < 10; index++) {
+        await storage.put("responses", response(`selected-${index}`, "arithmetic", ["multiplication"]));
+      }
+    }
+    render(<LocalDrillSessionLoader mode={mode} questionCount={10} storageFactory={() => storage} />);
+    const ids = questionIds(await screen.findByTestId("adaptive-session"));
+    expect(new Set(ids)).toEqual(new Set(pack.questions.map((item) => `question-pack:${pack.id}:${item.id}`)));
+  });
+
+  it("uses available workout categories even outside the default balanced set", async () => {
+    const storage = new MemoryAppStorage();
+    const pack = fixedPack("growth-only", "growth");
+    pack.questions[0] = { ...pack.questions[0], category: "growth_compounding", difficulty: "expert", tags: ["cagr"] };
+    await storage.put("question_packs", pack);
+    writeQuestionPackPoolPreference({ mode: "selected_only", selectedPackIds: [pack.id] });
+    render(<LocalDrillSessionLoader mode="daily_workout" questionCount={10} storageFactory={() => storage} />);
+    expect(questionIds(await screen.findByTestId("adaptive-session"))).toEqual(["question-pack:growth-only:growth"]);
+  });
+
+  it("uses the strongest available weakness when the overall weakest category is absent", async () => {
+    const storage = new MemoryAppStorage();
+    await storage.put("question_packs", fixedPack("selected", "addition"));
+    for (let index = 0; index < 10; index++) {
+      await storage.put("responses", { ...response(`weakest-${index}`, "percentages", ["percentage_change"]), timeTakenSeconds: 90 });
+      await storage.put("responses", response(`available-${index}`));
+    }
+    writeQuestionPackPoolPreference({ mode: "selected_only", selectedPackIds: ["selected"] });
+    render(<LocalDrillSessionLoader mode="weakness_mode" questionCount={5} storageFactory={() => storage} />);
+    expect(questionIds(await screen.findByTestId("adaptive-session"))).toEqual(["question-pack:selected:addition"]);
+  });
+
   it("starts Retry Missed without relying on response or retry-schedule reads", async () => {
     const storage = new MemoryAppStorage();
     await storage.put("mistake_notebook", mistake("recent-miss"));
@@ -112,6 +152,19 @@ describe("LocalDrillSessionLoader question pool", () => {
     ]);
   });
 
+  it("does not broaden a due review to unrelated selected categories", async () => {
+    const storage = new MemoryAppStorage();
+    const pack = fixedPack("other", "growth");
+    pack.questions[0] = { ...pack.questions[0], category: "growth_compounding", tags: ["cagr"] };
+    await storage.put("question_packs", pack);
+    await storage.put("mistake_notebook", mistake("review-due"));
+    await storage.put("retry_schedules", schedule("review-due"));
+    writeQuestionPackPoolPreference({ mode: "selected_only", selectedPackIds: [pack.id] });
+    render(<LocalDrillSessionLoader mode="review_queue" questionCount={3} storageFactory={() => storage} />);
+    expect(await screen.findByText(/Selected packs only is active/)).toBeInTheDocument();
+    expect(screen.queryByTestId("adaptive-session")).not.toBeInTheDocument();
+  });
+
   it("uses the selected numeric pool for the whole Weakness Mode session", async () => {
     const storage = new MemoryAppStorage();
     const getPage = vi.spyOn(storage, "getPage");
@@ -159,13 +212,14 @@ describe("LocalDrillSessionLoader question pool", () => {
     expect(get.mock.calls.some(([storeName]) => storeName === "question_packs")).toBe(false);
   });
 
-  it("links selected-only generation failures to Question Pool Settings", async () => {
+  it.each(["daily_workout", "weakness_mode"] as const)("links empty %s pools to Question Pool Settings", async (mode) => {
     const storage = new MemoryAppStorage();
     writeQuestionPackPoolPreference({ mode: "selected_only", selectedPackIds: [] });
+    await Promise.all(Array.from({ length: 10 }, (_, index) => storage.put("responses", response(`empty-${index}`))));
 
     render(
       <LocalDrillSessionLoader
-        mode="daily_workout"
+        mode={mode}
         questionCount={10}
         storageFactory={() => storage}
       />

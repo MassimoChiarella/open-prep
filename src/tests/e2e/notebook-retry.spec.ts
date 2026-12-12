@@ -28,6 +28,52 @@ test("a one-item retry resumes only when the same mistake is still eligible", as
   await expect(page.getByTestId("active-question-prompt")).toHaveText(second);
 });
 
+test("@release-check Daily Workout resumes only on the same local day with the same eligible reviews", async ({ page }) => {
+  test.setTimeout(90_000);
+  const start = Date.parse("2026-12-12T04:30:00Z"); // 11:30 pm on December 11 in Toronto.
+  const workout = start + 4 * 86_400_000;
+  const openWorkout = async (at: number) => {
+    await page.clock.setFixedTime(at);
+    await page.goto("/drills/session/?count=10&source=daily_workout");
+    await expect(page.getByLabel("Answer", { exact: true })).toBeEnabled();
+  };
+  const advance = async (expectedDrafts: number) => {
+    await submit(page, "-9999");
+    await page.getByRole("button", { name: "Next", exact: true }).click();
+    await expect.poll(async () => (await records(page, "drill_sessions"))
+      .filter((row) => !row.score && row.responses.length === 1).length).toBe(expectedDrafts);
+  };
+  await page.clock.setFixedTime(start);
+  const first = await miss(page, "addition", 1, "daily-first");
+  const [mistake] = await records(page, "mistake_notebook");
+  await page.clock.setFixedTime(start + 60_000);
+  await miss(page, "addition", 10, "daily-remaining");
+  await openWorkout(workout);
+  const prompt = page.getByTestId("active-question-prompt");
+  const progress = page.getByTestId("active-session-progress");
+  await expect(prompt).toHaveText(first);
+  await advance(1);
+  const second = await prompt.innerText();
+  await openWorkout(workout + 60_000);
+  await expect(progress).toContainText("Question 2 of 10");
+  await expect(prompt).toHaveText(second);
+
+  await page.goto("/drills/session/?count=1&source=mistake_notebook");
+  await expect(prompt).toHaveText(first);
+  await submit(page, String(mistake.answer.value));
+  await finish(page);
+  expect((await records(page, "mistake_notebook")).find(({ id }) => id === mistake.id)?.status).toBe("resolved");
+  await openWorkout(workout + 120_000);
+  await expect(progress).toContainText("Question 1 of 10");
+  await expect(prompt).toHaveText(second);
+  await advance(2);
+
+  // Cross midnight locally without changing the UTC calendar date or eligible review queue.
+  await openWorkout(workout + 3_600_000);
+  await expect(progress).toContainText("Question 1 of 10");
+  await expect(prompt).toHaveText(second);
+});
+
 test("Skip leaves a notebook mistake due on the original date and preserves review counters", async ({ page }) => {
   const start = Date.parse("2026-12-12T02:50:00Z");
   await page.clock.setFixedTime(start);

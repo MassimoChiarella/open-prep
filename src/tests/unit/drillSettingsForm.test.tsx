@@ -1,19 +1,104 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { caseStyleQuestionTemplates } from "@/data/questionTemplates/caseStyleTemplates";
 import { DrillSettingsForm, quickDrillPresets } from "@/features/drills/DrillSettingsForm";
 import { parseDrillSettingsQuery } from "@/features/drills/drillSessionQuery";
 import { createDrillSettings } from "@/features/drills/drillSettings";
 import { createDrillSession } from "@/features/drills/sessionFactory";
+import { questionPackPoolPreferenceStorageKey, writeQuestionPackPoolPreference } from "@/features/question-packs/questionPackPoolPreference";
 import { saveUserDrillSettings } from "@/features/settings/settingsPersistence";
 import { timingAccommodationPreferenceKey } from "@/features/timing/timingAccommodationPreference";
 import { MemoryAppStorage } from "@/tests/unit/memoryAppStorage";
 import * as questionGenerator from "@/features/questions/questionGenerator";
 import * as sessionFactory from "@/features/drills/sessionFactory";
 
-afterEach(() => { window.localStorage.removeItem(timingAccommodationPreferenceKey); vi.restoreAllMocks(); });
+afterEach(() => {
+  window.localStorage.removeItem(timingAccommodationPreferenceKey);
+  window.localStorage.removeItem(questionPackPoolPreferenceStorageKey);
+  vi.restoreAllMocks();
+});
 
 describe("DrillSettingsForm", () => {
+  it("previews the available fixed pack and limits the drill to its matching questions", async () => {
+    const storage = new MemoryAppStorage();
+    await storage.put("question_packs", {
+      ...packMetadata,
+      kind: "fixed_numeric",
+      questions: Array.from({ length: 3 }, (_, index) => ({
+        id: `fixed-${index}`, type: "numeric", category: "arithmetic", difficulty: "advanced",
+        tags: index === 2 ? ["revenue"] : ["multiplication"],
+        prompt: `Selected pack prompt ${index}`, answer: { value: 1 }, explanation: { short: "One.", steps: ["One."] }
+      }))
+    });
+    writeQuestionPackPoolPreference({ mode: "selected_only", selectedPackIds: [packMetadata.id] });
+    render(<DrillSettingsForm storageFactory={() => storage} />);
+    const change = await screen.findByRole("button", { name: /Change Settings.*Advanced/u });
+    expect(screen.queryByRole("link", { name: "Start Drill" })).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Custom question count")).toHaveValue(0);
+    expect(screen.queryByTestId("quick-drill-presets")).not.toBeInTheDocument();
+    fireEvent.click(change);
+    expect(screen.getByTestId("drill-question-preview")).toHaveTextContent("Selected pack prompt");
+    expect(screen.getByLabelText("Custom question count")).toHaveAttribute("max", "3");
+    expect(searchParamsForLink("Start Drill").get("count")).toBe("3");
+    openDisclosure("drill-skill-options");
+    expect(screen.queryByRole("button", { name: "Addition" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Revenue" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Multiplication" }));
+    expect(searchParamsForLink("Start Selected Drill").get("count")).toBe("2");
+    expect(screen.getByLabelText("Custom question count")).toHaveAttribute("max", "2");
+    expect(within(screen.getByLabelText("Preset")).getByRole("option", { name: "5" })).toBeDisabled();
+    expect(screen.getByTestId("drill-question-preview")).toHaveTextContent(/Selected pack prompt [01]/u);
+  }, 15_000);
+
+  it("uses the installed case template for industry, step count and preview", async () => {
+    const storage = new MemoryAppStorage();
+    await storage.put("question_packs", {
+      ...packMetadata, kind: "generated_template", templates: [{
+        ...caseStyleQuestionTemplates[0], difficulty: ["beginner"], promptTemplate: "Imported case {marketShare}"
+      }]
+    });
+    writeQuestionPackPoolPreference({ mode: "selected_only", selectedPackIds: [packMetadata.id] });
+    render(<DrillSettingsForm storageFactory={() => storage} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Change Settings.*Case-style mixed/u }));
+    openDisclosure("drill-case-options");
+    expect(screen.getByTestId("drill-question-preview")).toHaveTextContent("Imported case");
+    expect(within(screen.getByLabelText("Industry")).getAllByRole("option")).toHaveLength(2);
+    expect(within(screen.getByLabelText("Calculation steps")).getAllByRole("option")).toHaveLength(2);
+    fireEvent.change(screen.getByLabelText("Industry"), { target: { value: "consumer_goods" } });
+    expect(searchParamsForLink("Start Drill").get("caseIndustry")).toBe("consumer_goods");
+  }, 15_000);
+
+  it("shows recovery instead of built-in questions when selected-only content is missing", async () => {
+    writeQuestionPackPoolPreference({ mode: "selected_only", selectedPackIds: ["removed-pack"] });
+    render(<DrillSettingsForm storageFactory={() => new MemoryAppStorage()} />);
+    await screen.findByText(/Built-in defaults loaded/u);
+    expect(screen.queryByTestId("drill-question-preview")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Question Pool Settings" })).toHaveAttribute("href", "/settings#question-pool-settings");
+    expect(screen.getByRole("button", { name: "Start Selected Drill" })).toBeDisabled();
+    expect(screen.getByLabelText("Custom question count")).toBeDisabled();
+    expect(screen.getByLabelText("Custom question count")).toHaveValue(0);
+  });
+
+  it("adds selected skills and their exact capacity without dropping built-in skills", async () => {
+    const storage = new MemoryAppStorage();
+    await storage.put("question_packs", {
+      ...packMetadata, kind: "fixed_numeric", questions: [{
+        id: "sales", type: "numeric", category: "arithmetic", difficulty: "beginner", tags: ["revenue"],
+        prompt: "Selected revenue prompt", answer: { value: 1 }, explanation: { short: "One.", steps: ["One."] }
+      }]
+    });
+    writeQuestionPackPoolPreference({ mode: "built_in_and_selected", selectedPackIds: [packMetadata.id] });
+    render(<DrillSettingsForm storageFactory={() => storage} />);
+    await screen.findByText(/Built-in defaults loaded/u);
+    openDisclosure("drill-skill-options");
+    expect(screen.getByRole("button", { name: "Addition" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Revenue" }));
+    expect(screen.getByTestId("drill-question-preview")).toHaveTextContent("Selected revenue prompt");
+    expect(screen.getByLabelText("Custom question count")).toHaveAttribute("max", "1");
+    expect(searchParamsForLink("Start Drill").get("count")).toBe("1");
+  }, 15_000);
+
   it("reuses generation for behavior changes and calculates capacity once for content changes", async () => {
     const storage = new MemoryAppStorage();
     const capacity = vi.spyOn(questionGenerator, "getQuestionGenerationCapacity");
@@ -340,6 +425,11 @@ describe("DrillSettingsForm", () => {
   });
 
 });
+
+const packMetadata = {
+  id: "selected-only", title: "Selected", format: "math-drill-question-pack", schemaVersion: 2,
+  importedAt: "2026-12-12T00:00:00Z", packVersion: "1.0"
+} as const;
 
 function searchParamsForLink(name: string): URLSearchParams {
   const href = screen.getByRole("link", { name }).getAttribute("href");

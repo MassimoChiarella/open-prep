@@ -6,7 +6,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowIcon } from "@/components/ArrowIcon";
 import { PageHeader } from "@/components/PageHeader";
 import { starterQuestionTemplates } from "@/data/questionTemplates/starterTemplates";
-import { caseStyleQuestionTemplates } from "@/data/questionTemplates/caseStyleTemplates";
 import { accuracyModeSourceParam, createAccuracyModeSettings } from "@/features/drills/accuracyMode";
 import {
   arithmeticDivisionModeOptions,
@@ -29,10 +28,19 @@ import {
   type DrillOption
 } from "@/features/drills/drillSettingsOptions";
 import { createDrillSettings, hasActiveRemainderDivision } from "@/features/drills/drillSettings";
+import { parseDrillSettingsQuery } from "@/features/drills/drillSessionQuery";
 import { timingAccommodationLabel } from "@/features/drills/drillTimer";
 import { createQuickFireModeSettings, quickFireModeSourceParam } from "@/features/drills/quickFireMode";
 import { useI18n } from "@/features/i18n/I18nProvider";
 import { createDrillSession } from "@/features/drills/sessionFactory";
+import {
+  createPreparedPoolSession,
+  getQuestionPackPoolCapacity,
+  prepareQuestionPackPool,
+  resolvePreparedPoolSettings,
+  type PreparedQuestionPackPool
+} from "@/features/question-packs/questionPackPool";
+import { readQuestionPackPoolPreference } from "@/features/question-packs/questionPackPoolPreference";
 import { getQuestionGenerationCapacity } from "@/features/questions/questionGenerator";
 import { loadUserDrillSettings, saveUserDrillSettings } from "@/features/settings/settingsPersistence";
 import { TimingAccommodationControl } from "@/features/timing/TimingAccommodationControl";
@@ -49,7 +57,6 @@ import type {
   ArithmeticMixedOperator,
   CaseCalculationStepCount,
   CaseIndustry,
-  Difficulty,
   DrillSettings,
   SkillCategory,
   SkillTag
@@ -58,6 +65,7 @@ import { createIndexedDbAppStorage } from "@/lib/storage/indexedDbAppStorage";
 import type { AppStorage } from "@/lib/storage/appStorageTypes";
 
 const previewStartedAt = "2026-06-02T00:00:00.000Z";
+const poolUnavailableMessage = "The active question pool has no questions in this focus area. Choose different drill settings or update your question pool in Settings.";
 type SettingsPersistenceStatus = "error" | "loading" | "ready" | "saved" | "saving";
 
 const timeModeDescriptions: Record<DrillSettings["timeMode"], string> = {
@@ -153,7 +161,7 @@ export const quickDrillPresets = [
 
 export function DrillSettingsForm({ storageFactory = createIndexedDbAppStorage }: { storageFactory?: () => AppStorage } = {}) {
   const { formatNumber: formatLocaleNumber, t } = useI18n();
-  const [{ settings, questionCapacity, preview }, setFormState] = useState(() => createFormState(createFormDrillSettings()));
+  const [{ settings, questionCapacity, preview, pool }, setFormState] = useState(() => createFormState(createFormDrillSettings()));
   const [savedSettingsSignature, setSavedSettingsSignature] = useState<string>();
   const [persistenceStatus, setPersistenceStatus] = useState<SettingsPersistenceStatus>("loading");
   const [rememberTimingAccommodation, setRememberTimingAccommodation] = useState(false);
@@ -167,8 +175,16 @@ export function DrillSettingsForm({ storageFactory = createIndexedDbAppStorage }
 
   const startHref = useMemo(() => buildFormSessionHref(settings), [settings]);
   const timingAccommodation = normalizeTimingAccommodation(settings.timingAccommodation);
+  const availablePresets = useMemo(() => {
+    if (pool === undefined || pool.includeBuiltIn) return quickDrillPresets;
+    return quickDrillPresets.filter((preset) => {
+      const params = new URL(preset.href, "http://localhost").searchParams;
+      const { settings } = parseDrillSettingsQuery(params);
+      return getQuestionPackPoolCapacity(pool, settings, params.get("mode") === "interview") >= settings.questionCount;
+    });
+  }, [pool]);
   const displayedQuickDrillPresets = useMemo(
-    () => quickDrillPresets.map((preset) =>
+    () => availablePresets.map((preset) =>
       preset.label === "Quick Fire"
         ? {
             ...preset,
@@ -177,24 +193,26 @@ export function DrillSettingsForm({ storageFactory = createIndexedDbAppStorage }
           }
         : preset
     ),
-    [timingAccommodation]
+    [availablePresets, timingAccommodation]
   );
   const settingsMatchSavedDefaults = settingsDefaultsSignature(settings) === savedSettingsSignature;
   const selectedCategories = useMemo(() => new Set(settings.categories), [settings.categories]);
   const selectedTags = useMemo(() => new Set(settings.tags ?? []), [settings.tags]);
   const compatibleSkillOptions = useMemo(() => {
-    const compatibleTags = getCompatibleSkillTags(settings.categories);
+    const compatibleTags = getCompatibleSkillTags(settings.categories, pool);
 
     return skillTagOptions.filter((option) => compatibleTags.has(option.value));
-  }, [settings.categories]);
-  const availableCaseIndustries = useMemo(
-    () => getAvailableCaseIndustries(settings.difficulty, settings.caseCalculationStepCount),
-    [settings.caseCalculationStepCount, settings.difficulty]
-  );
-  const availableCaseStepCounts = useMemo(
-    () => getAvailableCaseStepCounts(settings.difficulty, settings.caseIndustry),
-    [settings.caseIndustry, settings.difficulty]
-  );
+  }, [settings.categories, pool]);
+  const caseStyles = useMemo(() => (pool?.templates ?? starterQuestionTemplates).flatMap((template) =>
+    template.caseStyle !== undefined && template.difficulty.includes(settings.difficulty) ? [template.caseStyle] : []
+  ), [pool, settings.difficulty]);
+  const showCaseDetails = isCaseOnly(settings) && caseStyles.length > 0;
+  const availableCaseIndustries = caseStyles
+    .filter((style) => settings.caseCalculationStepCount === undefined || style.calculationStepCount === settings.caseCalculationStepCount)
+    .map((style) => style.industry);
+  const availableCaseStepCounts = caseStyles
+    .filter((style) => settings.caseIndustry === undefined || style.industry === settings.caseIndustry)
+    .map((style) => style.calculationStepCount);
   const showMultiplicationControls = selectedTags.size === 0 || selectedTags.has("multiplication");
   const showDivisionControls = selectedTags.size === 0 || selectedTags.has("division");
   const showMixedOperationControls = selectedTags.size === 0 || selectedTags.has("mixed_operations");
@@ -207,6 +225,8 @@ export function DrillSettingsForm({ storageFactory = createIndexedDbAppStorage }
   useEffect(() => {
     let cancelled = false;
     let rememberedAccommodation = normalizeTimingAccommodation(undefined);
+    const preference = readQuestionPackPoolPreference();
+    const selectedPackIds = preference.mode === "built_in_only" ? [] : preference.selectedPackIds;
 
     try {
       rememberedAccommodation = readTimingAccommodationPreference();
@@ -215,37 +235,44 @@ export function DrillSettingsForm({ storageFactory = createIndexedDbAppStorage }
     }
 
     void Promise.resolve().then(() => {
-      if (!cancelled && !timingAccommodationTouched.current) {
-        setSettings((current) => createDrillSettings({
-          ...current,
+      if (cancelled) return;
+      setFormState((current) => {
+        const next = timingAccommodationTouched.current ? current.settings : createDrillSettings({
+          ...current.settings,
           timingAccommodation: rememberedAccommodation
-        }));
-      }
+        });
+        // Suppress built-in launch links while a selected-only pool is loading or unavailable.
+        return preference.mode === "selected_only"
+          ? createFormState(next, undefined, prepareQuestionPackPool(false, []))
+          : createFormState(next, current);
+      });
     });
 
     try {
       const storage = storageFactory();
 
-      void loadUserDrillSettings(storage)
-        .then((savedSettings) => {
+      void Promise.all([
+        loadUserDrillSettings(storage),
+        Promise.all(selectedPackIds.map((id) => storage.get("question_packs", id)))
+      ])
+        .then(([savedSettings, records]) => {
           if (cancelled) {
             return;
           }
 
-          if (savedSettings !== undefined) {
-            const formSettings = createFormDrillSettings({
-              ...savedSettings,
-              timingAccommodation: rememberedAccommodation
-            });
-
-            setSettings((current) => createFormDrillSettings({
+          const packs = records.filter((pack) => pack?.kind === "fixed_numeric" || pack?.kind === "generated_template");
+          const activePool = preference.mode === "selected_only" || packs.length > 0
+            ? prepareQuestionPackPool(preference.mode !== "selected_only", packs)
+            : undefined;
+          const formSettings = savedSettings === undefined ? undefined : createFormDrillSettings(savedSettings);
+          if (formSettings !== undefined) setSavedSettingsSignature(settingsDefaultsSignature(formSettings));
+          setFormState((current) => {
+            const next = formSettings === undefined ? current.settings : createFormDrillSettings({
               ...formSettings,
-              timingAccommodation: timingAccommodationTouched.current
-                ? current.timingAccommodation
-                : rememberedAccommodation
-            }));
-            setSavedSettingsSignature(settingsDefaultsSignature(formSettings));
-          }
+              timingAccommodation: current.settings.timingAccommodation
+            });
+            return createFormState(next, activePool === current.pool ? current : undefined, activePool);
+          });
 
           setPersistenceStatus("ready");
         })
@@ -266,7 +293,7 @@ export function DrillSettingsForm({ storageFactory = createIndexedDbAppStorage }
     return () => {
       cancelled = true;
     };
-  }, [setSettings, storageFactory]);
+  }, [storageFactory]);
 
   async function handleSaveDefaults() {
     setPersistenceStatus("saving");
@@ -354,7 +381,7 @@ export function DrillSettingsForm({ storageFactory = createIndexedDbAppStorage }
           value={timingAccommodation}
         />
 
-        <section className="grid gap-5 border-y border-ink/20 py-6">
+        {displayedQuickDrillPresets.length > 0 ? <section className="grid gap-5 border-y border-ink/20 py-6">
           <div className="grid max-w-2xl gap-2">
             <p className="text-xs font-semibold uppercase tracking-[0.06em] text-coral">{t("Quick Presets")}</p>
             <h2 className="text-2xl font-semibold tracking-[-0.025em] text-ink">{t("Start fast")}</h2>
@@ -378,7 +405,7 @@ export function DrillSettingsForm({ storageFactory = createIndexedDbAppStorage }
               </Link>
             ))}
           </div>
-        </section>
+        </section> : null}
 
         <fieldset
           aria-busy={persistenceStatus === "loading" || persistenceStatus === "saving"}
@@ -408,7 +435,7 @@ export function DrillSettingsForm({ storageFactory = createIndexedDbAppStorage }
                       className="h-4 w-4 accent-teal"
                       disabled={isLastSelected}
                       aria-describedby={isLastSelected ? "category-disabled-note" : undefined}
-                      onChange={() => toggleCategory(option.value, setSettings)}
+                      onChange={() => toggleCategory(option.value, setSettings, pool)}
                       type="checkbox"
                     />
                     {t(option.label)}
@@ -469,7 +496,7 @@ export function DrillSettingsForm({ storageFactory = createIndexedDbAppStorage }
             />
           </ControlGroup>
 
-          {selectedCategories.has("arithmetic") ? (
+          {selectedCategories.has("arithmetic") && pool?.includeBuiltIn !== false ? (
             <DisclosureGroup
               summary="Number format, operand size, operators, and units"
               testId="drill-arithmetic-options"
@@ -672,7 +699,7 @@ export function DrillSettingsForm({ storageFactory = createIndexedDbAppStorage }
             </DisclosureGroup>
           ) : null}
 
-          {isCaseOnly(settings) ? (
+          {showCaseDetails ? (
             <DisclosureGroup
               summary="Industry, calculation steps, and answer requirements"
               testId="drill-case-options"
@@ -757,13 +784,14 @@ export function DrillSettingsForm({ storageFactory = createIndexedDbAppStorage }
                 {t("Preset")}
                 <select
                   className="h-11 rounded-md border border-ink/50 bg-white px-3 text-sm font-medium text-ink"
+                  disabled={questionCapacity === 0}
                   onChange={(event) => {
                     if (event.currentTarget.value !== "custom") {
                       updateQuestionCount(Number(event.currentTarget.value), questionCapacity, setSettings);
                     }
                   }}
                   value={
-                    questionCountOptions.includes(settings.questionCount as (typeof questionCountOptions)[number])
+                    questionCapacity > 0 && questionCountOptions.includes(settings.questionCount as (typeof questionCountOptions)[number])
                       ? settings.questionCount
                       : "custom"
                   }
@@ -779,16 +807,16 @@ export function DrillSettingsForm({ storageFactory = createIndexedDbAppStorage }
               <NumberField
                 label="Custom question count"
                 disabled={questionCapacity === 0}
-                max={Math.max(1, questionCapacity)}
-                min={1}
+                max={questionCapacity}
+                min={questionCapacity === 0 ? 0 : 1}
                 onChange={(questionCount) => updateQuestionCount(questionCount, questionCapacity, setSettings)}
-                value={settings.questionCount}
+                value={Math.min(questionCapacity, settings.questionCount)}
               />
             </div>
             {questionCapacity < 50 ? (
               <p className="text-sm leading-6 text-ink/65" role="status">
                 {t("{count} questions", { count: formatLocaleNumber(questionCapacity) })}.{" "}
-                {t("The current filters are too narrow for the requested question count. Lower the count or broaden the categories and skills.")}
+                {pool === undefined ? t("The current filters are too narrow for the requested question count. Lower the count or broaden the categories and skills.") : null}
               </p>
             ) : null}
           </ControlGroup>
@@ -890,10 +918,10 @@ export function DrillSettingsForm({ storageFactory = createIndexedDbAppStorage }
             </h2>
           </div>
 
-          <SelectionSummary settings={settings} />
+          <SelectionSummary settings={settings} includesCaseMath={showCaseDetails} />
 
           <dl className="grid grid-cols-2 gap-3 text-sm">
-            <PreviewStat label="Questions" value={formatLocaleNumber(settings.questionCount)} />
+            <PreviewStat label="Questions" value={formatLocaleNumber(preview.questions?.length ?? 0)} />
             <PreviewStat label="Difficulty" value={labelFor(difficultyOptions, settings.difficulty)} />
             <PreviewStat label="Timing" value={labelFor(timeModeOptions, settings.timeMode)} />
             {settings.timeMode === "untimed" ? null : (
@@ -912,7 +940,7 @@ export function DrillSettingsForm({ storageFactory = createIndexedDbAppStorage }
               ))}
             </div>
           ) : (
-            <UnavailableStartMessage error={preview.error} />
+            <UnavailableStartMessage error={preview.error} pool={pool} settings={settings} setSettings={setSettings} />
           )}
 
           {preview.error === undefined ? (
@@ -939,8 +967,17 @@ export function DrillSettingsForm({ storageFactory = createIndexedDbAppStorage }
   );
 }
 
-function UnavailableStartMessage({ error }: { error: string }) {
+function UnavailableStartMessage({ error, pool, settings, setSettings }: {
+  error: string;
+  pool?: PreparedQuestionPackPool;
+  settings: DrillSettings;
+  setSettings: (settings: DrillSettings) => void;
+}) {
   const { t } = useI18n();
+  const reset = { ...settings, caseIndustry: undefined, caseCalculationStepCount: undefined };
+  const alternative = pool === undefined || pool.categories.length === 0 ? undefined
+    : resolvePreparedPoolSettings(reset, pool) ??
+      resolvePreparedPoolSettings({ ...reset, categories: [pool.categories[0]], tags: undefined }, pool);
 
   return (
     <section
@@ -949,15 +986,28 @@ function UnavailableStartMessage({ error }: { error: string }) {
       id="start-unavailable-reason"
     >
       <h3 className="font-semibold text-ink">{t("Why you cannot start yet")}</h3>
-      <p>{t(formatUnavailableStartReason(error))}</p>
-      <p className="text-ink/70">{t("Detail: {detail}", { detail: error })}</p>
+      {pool === undefined || error !== poolUnavailableMessage ? (
+        <>
+          <p>{t(formatUnavailableStartReason(error))}</p>
+          <p className="text-ink/70">{t("Detail: {detail}", { detail: error })}</p>
+        </>
+      ) : (
+        <>
+          <p>{t(poolUnavailableMessage)}</p>
+          {alternative !== undefined ? (
+            <button className="min-h-11 text-start font-semibold text-teal underline" onClick={() => setSettings(alternative)} type="button">
+              {t("Change Settings")} · {t(formatCategorySelection(alternative.categories))} · {t(labelFor(difficultyOptions, alternative.difficulty))}
+            </button>
+          ) : null}
+          <Link className="font-semibold text-teal underline" href="/settings#question-pool-settings">{t("Question Pool Settings")}</Link>
+        </>
+      )}
     </section>
   );
 }
 
-function SelectionSummary({ settings }: { settings: DrillSettings }) {
+function SelectionSummary({ settings, includesCaseMath }: { settings: DrillSettings; includesCaseMath: boolean }) {
   const { t } = useI18n();
-  const includesCaseMath = isCaseOnly(settings);
 
   return (
     <section className="grid gap-3 border-y border-ink/15 py-3" data-testid="drill-selection-summary">
@@ -1163,7 +1213,8 @@ function SummaryStat({ label, value }: PreviewStatProps) {
 
 function toggleCategory(
   category: SkillCategory,
-  setSettings: React.Dispatch<React.SetStateAction<DrillSettings>>
+  setSettings: React.Dispatch<React.SetStateAction<DrillSettings>>,
+  pool?: PreparedQuestionPackPool
 ) {
   setSettings((current) => {
     const removingCaseMath = category === "case_math" && current.categories.includes(category);
@@ -1171,7 +1222,7 @@ function toggleCategory(
       ? current.categories.filter((selectedCategory) => selectedCategory !== category)
       : [...current.categories, category];
     const nextCategories = categories.length > 0 ? categories : current.categories;
-    const compatibleTags = getCompatibleSkillTags(nextCategories);
+    const compatibleTags = getCompatibleSkillTags(nextCategories, pool);
     const tags = current.tags?.filter((tag) => compatibleTags.has(tag));
 
     return createDrillSettings({
@@ -1190,14 +1241,15 @@ function toggleCategory(
   });
 }
 
-function getCompatibleSkillTags(categories: readonly SkillCategory[]): Set<SkillTag> {
+function getCompatibleSkillTags(categories: readonly SkillCategory[], pool?: PreparedQuestionPackPool): Set<SkillTag> {
   const selectedCategories = new Set(categories);
-
-  return new Set(
-    starterQuestionTemplates
-      .filter((template) => selectedCategories.has(template.category))
-      .flatMap((template) => template.tags)
-  );
+  const tags = new Set<SkillTag>();
+  for (const source of [pool?.templates ?? starterQuestionTemplates, pool?.fixedQuestions ?? []]) {
+    for (const item of source) {
+      if (selectedCategories.has(item.category)) item.tags.forEach((tag) => tags.add(tag));
+    }
+  }
+  return tags;
 }
 
 function toggleTag(tag: SkillTag, setSettings: React.Dispatch<React.SetStateAction<DrillSettings>>) {
@@ -1268,35 +1320,38 @@ function updateTimeMode(
 }
 
 interface DrillFormState {
+  pool?: PreparedQuestionPackPool;
   settings: DrillSettings;
   questionCapacity: number;
   preview: ReturnType<typeof createPreview>;
 }
 
-function createFormState(next: DrillSettings, current?: DrillFormState): DrillFormState {
+function createFormState(next: DrillSettings, current?: DrillFormState, pool = current?.pool): DrillFormState {
   const capacityKey = buildPreviewContentKey({ ...next, questionCount: 50 });
   const questionCapacity = current !== undefined && capacityKey === buildPreviewContentKey({ ...current.settings, questionCount: 50 })
     ? current.questionCapacity
-    : getQuestionGenerationCapacity(starterQuestionTemplates, next);
+    : pool === undefined
+      ? getQuestionGenerationCapacity(starterQuestionTemplates, next)
+      : getQuestionPackPoolCapacity(pool, next);
   const settings = questionCapacity > 0 && next.questionCount > questionCapacity
     ? createDrillSettings({ ...next, questionCount: questionCapacity })
     : next;
   const preview = current !== undefined && buildPreviewContentKey(settings) === buildPreviewContentKey(current.settings)
     ? current.preview
-    : createPreview(settings);
-  return { settings, questionCapacity, preview };
+    : pool !== undefined && questionCapacity === 0 ? { error: poolUnavailableMessage } : createPreview(settings, pool);
+  return { settings, questionCapacity, preview, pool };
 }
 
-function createPreview(settings: DrillSettings):
+function createPreview(settings: DrillSettings, pool?: PreparedQuestionPackPool):
   | { questions: ReturnType<typeof createDrillSession>["questions"]; error?: undefined }
   | { questions?: undefined; error: string } {
   try {
-    const created = createDrillSession({
+    const options = {
       seed: buildPreviewContentKey(settings),
       startedAt: previewStartedAt,
       settings
-    });
-
+    };
+    const created = pool === undefined ? createDrillSession(options) : createPreparedPoolSession(pool, options);
     return { questions: created.questions };
   } catch (error) {
     return {
@@ -1395,40 +1450,6 @@ function buildFormSessionHref(settings: DrillSettings): string {
 
 function isCaseOnly(settings: Pick<DrillSettings, "categories">): boolean {
   return settings.categories.length === 1 && settings.categories[0] === "case_math";
-}
-
-function getAvailableCaseIndustries(
-  difficulty: Difficulty,
-  stepCount: CaseCalculationStepCount | undefined
-): CaseIndustry[] {
-  return Array.from(
-    new Set(
-      caseStyleQuestionTemplates
-        .filter(
-          (template) =>
-            template.difficulty.includes(difficulty) &&
-            (stepCount === undefined || template.caseStyle.calculationStepCount === stepCount)
-        )
-        .map((template) => template.caseStyle.industry)
-    )
-  );
-}
-
-function getAvailableCaseStepCounts(
-  difficulty: Difficulty,
-  industry: CaseIndustry | undefined
-): CaseCalculationStepCount[] {
-  return Array.from(
-    new Set(
-      caseStyleQuestionTemplates
-        .filter(
-          (template) =>
-            template.difficulty.includes(difficulty) &&
-            (industry === undefined || template.caseStyle.industry === industry)
-        )
-        .map((template) => template.caseStyle.calculationStepCount)
-    )
-  );
 }
 
 function labelFor<TValue extends string>(options: DrillOption<TValue>[], value: TValue): string {

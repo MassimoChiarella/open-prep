@@ -5,18 +5,22 @@ import { useEffect, useState } from "react";
 
 import { PageHeader } from "@/components/PageHeader";
 import { ActiveDrillSession } from "@/features/drills/ActiveDrillSession";
-import { loadStoredResponseHistory } from "@/features/drills/drillPersistence";
+import { loadStoredResponseHistory, orderedRetryTargets } from "@/features/drills/drillPersistence";
 import { createDailyWorkoutSession } from "@/features/drills/dailyWorkout";
 import {
   createReviewDrillSession,
   createRetryMissedDrillSession
 } from "@/features/drills/mistakeRetry";
 import type { CreatedDrillSession } from "@/features/drills/sessionFactory";
-import { createWeaknessModeDrillSession } from "@/features/drills/weaknessMode";
+import { createWeaknessModeDrillSession, getWeaknessModeSettings } from "@/features/drills/weaknessMode";
 import { useI18n } from "@/features/i18n/I18nProvider";
 import { matchesNotebookFilters } from "@/features/progress/notebookPage";
 import { localDateKey } from "@/features/progress/localCalendar";
-import { createQuestionPackPoolSession } from "@/features/question-packs/questionPackPool";
+import {
+  createPreparedPoolSession,
+  prepareQuestionPackPool,
+  resolvePreparedPoolSettings
+} from "@/features/question-packs/questionPackPool";
 import {
   buildQuestionPackPoolDraftScope,
   readQuestionPackPoolPreference,
@@ -92,12 +96,14 @@ export function LocalDrillSessionLoader({
             installedPacks
           );
 
-          return preference.mode === "built_in_only"
-            ? created
-            : {
-                ...created,
-                draftKeyScope: buildQuestionPackPoolDraftScope(preference, installedPacks)
-              };
+          const poolScope = preference.mode === "built_in_only"
+            ? undefined
+            : buildQuestionPackPoolDraftScope(preference, installedPacks);
+          // A legacy workout key cannot establish which day or due queue it belongs to.
+          const draftKeyScope = mode === "daily_workout"
+            ? JSON.stringify([localDateKey(startedAt) ?? startedAt.slice(0, 10), orderedRetryTargets(created.session, created.questions), poolScope])
+            : poolScope;
+          return { ...created, draftKeyScope };
         })
         .then((created) => {
           if (!cancelled) setState({ created, status: "ready" });
@@ -197,6 +203,7 @@ function createLocalSession(
     return preference.mode === "built_in_only"
       ? created
       : replaceGeneratedFill(
+          mode,
           created,
           normalizeDailyWorkoutCount(questionCount),
           preference,
@@ -211,23 +218,18 @@ function createLocalSession(
       seed: `${mode}:${startedAt}`,
       startedAt
     };
-    const created = createWeaknessModeDrillSession(responses, options);
-
-    return preference.mode === "built_in_only"
-      ? created
-      : createQuestionPackPoolSession({
-          includeBuiltIn: preference.mode === "built_in_and_selected",
-          packs: selectedPacks,
-          seed: options.seed,
-          settings: created.session.settings,
-          startedAt
-        });
+    if (preference.mode === "built_in_only") return createWeaknessModeDrillSession(responses, options);
+    const pool = prepareQuestionPackPool(preference.mode === "built_in_and_selected", selectedPacks);
+    const focus = getWeaknessModeSettings(responses, questionCount, pool.categories);
+    const settings = resolvePreparedPoolSettings(focus, pool);
+    return createPreparedPoolSession(pool, { ...options, settings: settings ?? focus });
   }
 
   const created = createReviewDrillSession(mistakes, { questionCount, retrySchedules, startedAt });
   return preference.mode === "built_in_only"
     ? created
     : replaceGeneratedFill(
+        mode,
         created,
         Math.max(1, Math.trunc(questionCount)),
         preference,
@@ -238,6 +240,7 @@ function createLocalSession(
 }
 
 function replaceGeneratedFill(
+  mode: "daily_workout" | "review_queue",
   created: CreatedDrillSession,
   targetQuestionCount: number,
   preference: QuestionPackPoolPreference,
@@ -255,13 +258,12 @@ function replaceGeneratedFill(
     };
   }
 
-  const fill = createQuestionPackPoolSession({
-    includeBuiltIn: preference.mode === "built_in_and_selected",
-    packs: selectedPacks,
-    seed,
-    settings: { ...created.session.settings, questionCount: fillCount },
-    startedAt
-  });
+  const pool = prepareQuestionPackPool(preference.mode === "built_in_and_selected", selectedPacks);
+  const requested = { ...created.session.settings, questionCount: fillCount };
+  // A workout can draw from any selected category. Review must stay related to the due questions.
+  const settings = mode === "review_queue" ? requested : resolvePreparedPoolSettings(requested, pool) ??
+    resolvePreparedPoolSettings({ ...requested, categories: pool.categories, tags: undefined }, pool);
+  const fill = createPreparedPoolSession(pool, { seed, settings: settings ?? requested, startedAt });
   const questions = [...historicalQuestions, ...fill.questions];
 
   return {

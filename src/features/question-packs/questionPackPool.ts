@@ -1,7 +1,7 @@
 import { starterQuestionTemplates } from "@/data/questionTemplates/starterTemplates";
 import { createDrillSettings } from "@/features/drills/drillSettings";
 import { validateDrillSettings } from "@/features/drills/sessionFactory";
-import { generateQuestionsFromTemplates } from "@/features/questions/questionGenerator";
+import { generateQuestionsFromTemplates, getQuestionGenerationCapacity } from "@/features/questions/questionGenerator";
 import { getEligibleQuestionTemplates } from "@/features/questions/templateSelection";
 import { toQuestionPackQuestions } from "@/features/question-packs/questionPack";
 import type { DrillSession, DrillSettings, Question, QuestionTemplate } from "@/lib/domain";
@@ -28,48 +28,87 @@ interface CustomTemplateSource {
   prefix: string;
 }
 
+export function prepareQuestionPackPool(includeBuiltIn: boolean, packs: readonly QuestionPackRecord[]) {
+  const numericPacks = packs
+    .filter((pack) => pack.kind === "fixed_numeric" || pack.kind === "generated_template")
+    .sort((left, right) => left.id.localeCompare(right.id) || left.packVersion.localeCompare(right.packVersion));
+  const fixedQuestions = numericPacks.flatMap((pack) =>
+    pack.kind === "fixed_numeric" ? toQuestionPackQuestions(pack) : []
+  );
+  const { sources, templates: customTemplates } = namespacePackTemplates(numericPacks);
+  const templates = includeBuiltIn ? [...starterQuestionTemplates, ...customTemplates] : customTemplates;
+  const categories = Array.from(new Set([
+    ...fixedQuestions.map((question) => question.category),
+    ...templates.map((template) => template.category)
+  ]));
+  return {
+    categories, includeBuiltIn, numericPacks, fixedQuestions, sources, templates
+  };
+}
+
+export type PreparedQuestionPackPool = ReturnType<typeof prepareQuestionPackPool>;
+
+function poolTemplates(pool: PreparedQuestionPackPool, requireInterviewMath: boolean): QuestionTemplate[] {
+  return requireInterviewMath ? pool.templates.filter((template) => template.caseStyle !== undefined) : pool.templates;
+}
+
+export function getQuestionPackPoolCapacity(
+  pool: PreparedQuestionPackPool,
+  settings: DrillSettings,
+  requireInterviewMath = false
+): number {
+  let fixed = 0;
+  for (const question of pool.fixedQuestions) {
+    if (questionMatchesSettings(question, settings, requireInterviewMath)) fixed += 1;
+    if (fixed === 50) return fixed;
+  }
+  return fixed + getQuestionGenerationCapacity(poolTemplates(pool, requireInterviewMath), settings, 50 - fixed);
+}
+
 export function resolveWeaknessPoolSettings(
   settings: DrillSettings,
   includeBuiltIn: boolean,
   packs: readonly QuestionPackRecord[],
   requireInterviewMath = false
 ): DrillSettings | undefined {
-  const questions = packs.flatMap((pack) => pack.kind === "fixed_numeric" ? toQuestionPackQuestions(pack) : []);
-  const templates = [
-    ...(includeBuiltIn ? starterQuestionTemplates : []),
-    ...packs.flatMap((pack) => pack.kind === "generated_template" ? pack.templates : [])
-  ].filter((template) => !requireInterviewMath || template.caseStyle !== undefined);
+  const pool = prepareQuestionPackPool(includeBuiltIn, packs);
+  return resolvePreparedPoolSettings(settings, pool, requireInterviewMath);
+}
+
+export function resolvePreparedPoolSettings(
+  settings: DrillSettings,
+  pool: PreparedQuestionPackPool,
+  requireInterviewMath = false
+): DrillSettings | undefined {
+  const templates = poolTemplates(pool, requireInterviewMath);
   const difficulties = [...new Set([settings.difficulty, "beginner", "intermediate", "advanced", "expert"] as const)];
   const focused = difficulties.map((difficulty) => ({ ...settings, difficulty }));
   const candidates = [...focused, ...focused.map((candidate) => ({ ...candidate, tags: undefined }))];
   return candidates.find((candidate) =>
-    questions.some((question) => questionMatchesSettings(question, candidate, requireInterviewMath)) ||
+    pool.fixedQuestions.some((question) => questionMatchesSettings(question, candidate, requireInterviewMath)) ||
     getEligibleQuestionTemplates(templates, candidate).length > 0
   );
 }
 
-export function createQuestionPackPoolSession({
-  includeBuiltIn,
-  packs,
-  requireInterviewMath = false,
-  seed,
-  settings: settingsInput,
-  startedAt = new Date().toISOString()
-}: CreateQuestionPackPoolSessionOptions): CreatedQuestionPackPoolSession {
+export function createQuestionPackPoolSession(options: CreateQuestionPackPoolSessionOptions): CreatedQuestionPackPoolSession {
+  return createPreparedPoolSession(prepareQuestionPackPool(options.includeBuiltIn, options.packs), options);
+}
+
+export function createPreparedPoolSession(
+  pool: PreparedQuestionPackPool,
+  {
+    requireInterviewMath = false,
+    seed,
+    settings: settingsInput,
+    startedAt = new Date().toISOString()
+  }: Omit<CreateQuestionPackPoolSessionOptions, "includeBuiltIn" | "packs">
+): CreatedQuestionPackPoolSession {
   const settings = createDrillSettings(settingsInput);
   validateDrillSettings(settings);
 
-  const numericPacks = packs
-    .filter((pack) => pack.kind === "fixed_numeric" || pack.kind === "generated_template")
-    .sort((left, right) => left.id.localeCompare(right.id) || left.packVersion.localeCompare(right.packVersion));
-  const fixedQuestions = numericPacks.flatMap((pack) =>
-    pack.kind === "fixed_numeric" ? toQuestionPackQuestions(pack) : []
-  ).filter((question) => questionMatchesSettings(question, settings, requireInterviewMath));
-  const { sources, templates: customTemplates } = namespacePackTemplates(numericPacks);
-  const templates = [
-    ...(includeBuiltIn ? starterQuestionTemplates : []),
-    ...customTemplates
-  ].filter((template) => !requireInterviewMath || template.caseStyle !== undefined);
+  const { includeBuiltIn, numericPacks, sources } = pool;
+  const fixedQuestions = pool.fixedQuestions.filter((question) => questionMatchesSettings(question, settings, requireInterviewMath));
+  const templates = poolTemplates(pool, requireInterviewMath);
   const eligibleTemplates = getEligibleQuestionTemplates(templates, settings);
   const poolSeed = buildPoolSeed(seed, includeBuiltIn, numericPacks);
   const generatedQuestions = eligibleTemplates.length === 0
@@ -154,6 +193,11 @@ function questionMatchesSettings(
 ): boolean {
   return (
     (!requireInterviewMath || question.metadata?.caseStyle !== undefined) &&
+    (question.category !== "case_math" || (
+      (settings.caseIndustry === undefined || question.metadata?.caseStyle?.industry === settings.caseIndustry) &&
+      (settings.caseCalculationStepCount === undefined ||
+        question.metadata?.caseStyle?.calculationStepCount === settings.caseCalculationStepCount)
+    )) &&
     question.difficulty === settings.difficulty &&
     settings.categories.includes(question.category) &&
     (settings.tags === undefined || settings.tags.some((tag) => question.tags.includes(tag)))
