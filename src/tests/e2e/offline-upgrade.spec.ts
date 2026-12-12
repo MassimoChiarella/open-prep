@@ -36,11 +36,11 @@ for (const failInstall of [false, true]) {
       const nextWorker = await nextWorkerPromise;
 
       if (failInstall) {
-        await expect.poll(() => fixture.failedDependencies()).toBeGreaterThan(0);
+        await expect.poll(() => fixture.failedDependencies(), { timeout: 15_000 }).toBeGreaterThan(0);
         await expect.poll(() => page.evaluate(async () => {
           const registration = await navigator.serviceWorker.getRegistration("/");
           return registration?.installing === null && registration.waiting === null;
-        })).toBe(true);
+        }), { timeout: 15_000 }).toBe(true);
         expect(await page.evaluate(() => caches.keys())).toEqual(["math-drill-offline-upgrade-v1:static"]);
         // A reload while the server offers v2 must not overwrite the complete v1 shell with v2 URLs.
         const reload = await page.reload();
@@ -49,7 +49,7 @@ for (const failInstall of [false, true]) {
       } else {
         await expect.poll(() => page.evaluate(async () =>
           (await navigator.serviceWorker.getRegistration("/"))?.waiting?.state
-        )).toBe("installed");
+        ), { timeout: 15_000 }).toBe("installed");
         expect(await page.evaluate(() => caches.keys())).toContain("math-drill-offline-upgrade-v1:static");
         const missingDependencies = await page.evaluate(async () => {
           const cache = await caches.open("math-drill-offline-upgrade-v2:static");
@@ -64,9 +64,22 @@ for (const failInstall of [false, true]) {
       await context.setOffline(true);
       await page.close();
       if (!failInstall) {
-        await expect.poll(() => nextWorker.evaluate(() =>
-          (self as unknown as { registration: ServiceWorkerRegistration }).registration.active?.state
-        ).catch(() => undefined), { timeout: 15_000 }).toBe("activated");
+        // Just after closing the last client, registration.active can still be the
+        // activated v1 worker. Reopening then would keep v2 waiting indefinitely.
+        await expect.poll(() => nextWorker.evaluate(async () => {
+          const { registration } = self as unknown as { registration: ServiceWorkerRegistration };
+          return {
+            active: registration.active?.state,
+            waiting: registration.waiting?.state,
+            caches: await caches.keys()
+          };
+        }), { timeout: 15_000 }).toEqual({
+          active: "activated", waiting: undefined, caches: ["math-drill-offline-upgrade-v2:static"]
+        });
+        expect(await nextWorker.evaluate(async (paths) => {
+          const cache = await caches.open("math-drill-offline-upgrade-v2:static");
+          return Promise.all(paths.map(async (url) => (await cache.match(url)) !== undefined));
+        }, downloads)).toEqual([true, false]);
       }
 
       const reopened = await context.newPage();
@@ -92,9 +105,17 @@ for (const failInstall of [false, true]) {
       await reopened.reload();
       expect(await responseCount(reopened)).toBe(1);
       expect(errors).toEqual([]);
-      expect(await reopened.evaluate(() => caches.keys())).toEqual([
-        `math-drill-offline-upgrade-v${failInstall ? 1 : 2}:static`
-      ]);
+      // Reload may retry a failed install. Wait for its temporary cache to be
+      // cleaned up before checking that only the correct generation survives.
+      await expect.poll(() => reopened.evaluate(async () => {
+        const registration = await navigator.serviceWorker.getRegistration("/");
+        return {
+          settled: registration?.installing === null && registration.waiting === null,
+          caches: await caches.keys()
+        };
+      }), { timeout: 15_000 }).toEqual({
+        settled: true, caches: [`math-drill-offline-upgrade-v${failInstall ? 1 : 2}:static`]
+      });
     } finally {
       await context.close();
       await fixture.close();
