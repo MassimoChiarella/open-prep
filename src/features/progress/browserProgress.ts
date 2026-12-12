@@ -1,12 +1,14 @@
 import type { ProgressSummary } from "@/features/progress/progressAggregation";
 import { loadStoredSessionSummaryDetail, type StoredSessionSummaryDetail, type StoredSessionSummarySnapshotListener } from "@/features/drills/storedSessionSummary";
 import type { SessionSummarySnapshot } from "@/features/drills/sessionSummary";
-import { assertProgressGeneration, loadProgressSnapshot, type ProgressLoadOptions } from "@/features/progress/progressSnapshot";
+import type { NotebookFilters } from "@/features/progress/notebookPage";
+import { assertProgressGeneration, loadNotebookPage, loadProgressSnapshot, type ProgressLoadOptions } from "@/features/progress/progressSnapshot";
 import { subscribeToLocalDataInvalidation } from "@/features/settings/localDataInvalidation";
 import { createIndexedDbAppStorage } from "@/lib/storage/indexedDbAppStorage";
 import { AppStorageConflictError, type AppStorage } from "@/lib/storage/appStorageTypes";
 
-export type ProgressWorkerRequest = ProgressLoadOptions | { operation: "stored_session"; sessionId?: string };
+export type ProgressWorkerRequest = ProgressLoadOptions |
+  { operation: "notebook"; filters: NotebookFilters; offset: number } | { operation: "stored_session"; sessionId?: string };
 
 export class UnverifiedStoredSessionSummaryError extends Error {
   constructor() {
@@ -26,6 +28,11 @@ export async function loadBrowserProgressSummary(
   signal?: AbortSignal
 ): Promise<ProgressSummary> {
   return (await loadBrowserProgressResult(options, (storage) => loadProgressSnapshot(storage, options), signal)).summary;
+}
+
+export async function loadBrowserNotebookPage(filters: NotebookFilters, offset: number, signal: AbortSignal) {
+  return (await loadBrowserProgressResult({ operation: "notebook", filters, offset },
+    (storage) => loadNotebookPage(storage, filters, offset), signal)).page;
 }
 
 export async function loadBrowserStoredSessionSummary(

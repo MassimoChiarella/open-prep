@@ -1,3 +1,4 @@
+import { sortMistakes, type NotebookPage } from "@/features/progress/notebookPage";
 import type { ErrorType, SkillCategory, SkillTag } from "@/lib/domain";
 import type { PracticeRecord } from "@/features/case-practice/practiceTypes";
 import { isStandardComparisonEligible } from "@/features/timing/timingAccommodation";
@@ -109,6 +110,7 @@ export interface ProgressSummary {
   isEmpty: boolean;
   magnitudeErrorCount: number;
   mistakeNotebook: MistakeNotebookRecord[];
+  notebookPage?: NotebookPage;
   personalBests?: PersonalBestRecord[];
   recentSessions: RecentSessionSummary[];
   reviewQueue?: ReviewQueueSummary;
@@ -510,14 +512,6 @@ function createReviewQueueSummary(
 
 function sortableSessionTime(session: StoredDrillSession): number {
   return Date.parse(session.endedAt ?? session.updatedAt ?? session.startedAt);
-}
-
-function sortMistakes(first: MistakeNotebookRecord, second: MistakeNotebookRecord): number {
-  if (first.status !== second.status) {
-    return first.status === "unresolved" ? -1 : 1;
-  }
-
-  return compareAbsoluteTimestamps(second.missedAt, first.missedAt) || first.id.localeCompare(second.id);
 }
 
 function sum(values: readonly number[]): number {

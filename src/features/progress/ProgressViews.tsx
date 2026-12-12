@@ -16,7 +16,8 @@ import { FirstRunChoices } from "@/features/progress/FirstRunChoices";
 import type { PersonalBestRecord } from "@/features/progress/personalBests";
 import { formatPersonalBestLabel, formatPersonalBestScopeLabel } from "@/features/progress/personalBestFormatting";
 import type { ProgressSummary } from "@/features/progress/progressAggregation";
-import { loadBrowserProgressSummary } from "@/features/progress/browserProgress";
+import { createNotebookPage, notebookPageSize, type NotebookFilters, type NotebookPage } from "@/features/progress/notebookPage";
+import { loadBrowserNotebookPage, loadBrowserProgressSummary } from "@/features/progress/browserProgress";
 import { subscribeToLocalDataInvalidation } from "@/features/settings/localDataInvalidation";
 import type {
   WholeProductActivitySummary,
@@ -28,7 +29,7 @@ import {
   minimumRecommendationQuestionCount
 } from "@/features/recommendations/recommendationRules";
 import { useI18n } from "@/features/i18n/I18nProvider";
-import type { ErrorType, SkillCategory, SkillTag } from "@/lib/domain";
+import type { ErrorType, SkillCategory } from "@/lib/domain";
 import { formatLabel as formatTag } from "@/lib/format";
 import type { MistakeNotebookRecord } from "@/lib/storage/appStorageTypes";
 
@@ -132,6 +133,7 @@ export function ProgressPageView() {
   const { t } = useI18n();
   return (
     <ProgressDataLoader
+      includeNotebook
       render={(summary) => <ProgressContent summary={summary} />}
       action={(summary) =>
         summary?.categoryPerformance.some(
@@ -148,12 +150,14 @@ export function ProgressPageView() {
 }
 
 function ProgressDataLoader({
+  includeNotebook = false,
   action,
   description,
   eyebrow,
   render,
   title
 }: {
+  includeNotebook?: boolean;
   action?: HeaderAction | ((summary?: ProgressSummary) => HeaderAction | undefined);
   description: string;
   eyebrow: string;
@@ -171,7 +175,7 @@ function ProgressDataLoader({
       active?.abort();
       const controller = new AbortController();
       active = controller;
-      void loadBrowserProgressSummary({}, controller.signal)
+      void loadBrowserProgressSummary({ notebook: includeNotebook ? "preview" : "omit" }, controller.signal)
         .then((summary) => {
           if (!controller.signal.aborted) {
             setState({ status: "loaded", summary });
@@ -187,13 +191,16 @@ function ProgressDataLoader({
       setState({ status: "loading" });
       load();
     });
+    // A tab can finish a drill without triggering destructive-data invalidation.
+    window.addEventListener("focus", load);
     load();
 
     return () => {
+      window.removeEventListener("focus", load);
       unsubscribe();
       active?.abort();
     };
-  }, []);
+  }, [includeNotebook]);
 
   return (
     <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-10 px-4 py-8 sm:px-6 lg:px-8 lg:py-12">
@@ -331,7 +338,7 @@ export function ProgressContent({ summary }: { summary: ProgressSummary }) {
 
         <AdditionalPracticePanel summary={summary.additionalPractice} />
 
-        <MistakeNotebookPanel mistakes={summary.mistakeNotebook} />
+        <MistakeNotebookPanel mistakes={summary.mistakeNotebook} preview={summary.notebookPage} />
 
         <WholeProductRecentActivityList activities={summary.wholeProductActivity.recentActivities} />
 
@@ -944,23 +951,34 @@ function PersonalBestsPanel({ bests, limit = 8 }: { bests: readonly PersonalBest
   );
 }
 
-function MistakeNotebookPanel({ mistakes }: { mistakes: readonly MistakeNotebookRecord[] }) {
-  const { formatDate, t } = useI18n();
-  const [category, setCategory] = useState("");
-  const [tag, setTag] = useState("");
-  const [errorType, setErrorType] = useState("");
-  const [missedDate, setMissedDate] = useState("");
-  const categoryOptions = uniqueSorted(mistakes.map((mistake) => mistake.category));
-  const tagOptions = uniqueSorted(mistakes.flatMap((mistake) => mistake.tags));
-  const errorOptions = uniqueSorted(mistakes.flatMap((mistake) => mistake.errorTypes));
-  const unresolvedCount = mistakes.filter((mistake) => mistake.status === "unresolved").length;
-  const filteredMistakes = mistakes.filter(
-    (mistake) =>
-      (category === "" || mistake.category === category) &&
-      (tag === "" || mistake.tags.includes(tag as SkillTag)) &&
-      (errorType === "" || mistake.errorTypes.includes(errorType as ErrorType)) &&
-      (missedDate === "" || mistake.missedAt.startsWith(missedDate))
-  );
+function MistakeNotebookPanel({ mistakes, preview }: { mistakes: readonly MistakeNotebookRecord[]; preview?: NotebookPage }) {
+  const { formatDate, formatNumber, t } = useI18n();
+  const [query, setQuery] = useState<{ filters: NotebookFilters; offset: number }>({ filters: {}, offset: 0 });
+  const { filters, offset } = query;
+  const { category = "", tag = "", errorType = "", missedDate = "" } = filters;
+  const filtered = Boolean(category || tag || errorType || missedDate);
+  const [response, setResponse] = useState<{ preview: NotebookPage; query: typeof query; page?: NotebookPage }>();
+  const needsPage = preview !== undefined && (filtered || offset !== 0);
+  const current = response?.query === query && response.preview === preview ? response : undefined;
+  const page = preview === undefined ? createNotebookPage(mistakes, filters, offset)
+    : needsPage ? current?.page : preview;
+  const options = page ?? preview!;
+  const count = (value: number) => t(value === 1 ? "{count} question" : "{count} questions", { count: formatNumber(value) });
+  const change = (key: keyof NotebookFilters) => (value: string) =>
+    setQuery({ filters: { ...filters, [key]: value }, offset: 0 });
+
+  useEffect(() => {
+    if (!needsPage || preview === undefined) return;
+    const controller = new AbortController();
+    void loadBrowserNotebookPage(query.filters, query.offset, controller.signal)
+      .then((page) => {
+        if (!controller.signal.aborted) setResponse({ preview, query, page });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setResponse({ preview, query });
+      });
+    return () => controller.abort();
+  }, [needsPage, preview, query]);
 
   return (
     <section className={panelClass("default", "grid gap-4")} data-testid="mistake-notebook">
@@ -969,49 +987,57 @@ function MistakeNotebookPanel({ mistakes }: { mistakes: readonly MistakeNotebook
           <h2 className={cx(uiText.sectionTitle, "min-w-0 break-words [overflow-wrap:anywhere]")}>
             {t("Mistake Notebook")}
           </h2>
-          <p className="text-sm leading-6 text-ink/65">{t("{count} saved for review.", { count: formatQuestionCount(mistakes.length) })}</p>
+          <p className="text-sm leading-6 text-ink/65">{t("{count} saved for review.", { count: count(options.total) })}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <span className={badgeClass(filteredMistakes.length > 0 ? "warning" : "success")}>
-            {formatQuestionCount(filteredMistakes.length)}
-          </span>
-          {unresolvedCount > 0 ? (
-            <Link
-              className={buttonClass("primary", "min-h-10 px-3")}
-              href={buildRetryMissedDrillHref(unresolvedCount)}
-            >
-              {t("Retry Missed")}
+          {page !== undefined ? (
+            <span className={badgeClass(page.matched > 0 ? "warning" : "success")} aria-live="polite">
+              {count(page.matched)}
+            </span>
+          ) : null}
+          {filtered && page && page.retryable > 0 ? (
+            <Link className={buttonClass("primary", "min-h-10 px-3")} href={buildRetryMissedDrillHref(page.retryable, filters)}>
+              {t("Retry filtered ({count})", { count: formatNumber(Math.min(10, page.retryable)) })}
+            </Link>
+          ) : null}
+          {options.unresolved > 0 ? (
+            <Link className={buttonClass(filtered ? "secondary" : "primary", "min-h-10 px-3")} href={buildRetryMissedDrillHref(options.unresolved)}>
+              {filtered ? t("Retry all ({count})", { count: formatNumber(Math.min(10, options.unresolved)) }) : t("Retry Missed")}
             </Link>
           ) : null}
         </div>
       </div>
 
-      {mistakes.length > 0 ? (
+      {options.total > 0 ? (
         <>
           <div className="grid gap-3 md:grid-cols-4">
-            <NotebookSelect label={t("Category")} onChange={setCategory} options={categoryOptions.map((value) => [value, t(categoryLabels[value])])} value={category} />
-            <NotebookSelect label={t("Skill")} onChange={setTag} options={tagOptions.map((value) => [value, formatTag(value)])} value={tag} />
+            <NotebookSelect label={t("Category")} onChange={change("category")} options={options.categories.map((value) => [value, t(categoryLabels[value])])} value={category} />
+            <NotebookSelect label={t("Skill")} onChange={change("tag")} options={options.tags.map((value) => [value, t(formatTag(value))])} value={tag} />
             <NotebookSelect
               label={t("Error")}
-              onChange={setErrorType}
-              options={errorOptions.map((value) => [value, errorTypeCopy[value].label])}
+              onChange={change("errorType")}
+              options={options.errors.map((value) => [value, t(errorTypeCopy[value].label)])}
               value={errorType}
             />
             <label className="grid gap-1 text-sm font-semibold text-ink/75">
               {t("Date")}
               <input
                 className="h-11 rounded-md border border-ink/15 bg-white px-3 text-sm font-semibold text-ink outline-none focus:border-teal focus:ring-2 focus:ring-mint"
-                onChange={(event) => setMissedDate(event.currentTarget.value)}
+                onChange={(event) => change("missedDate")(event.currentTarget.value)}
                 type="date"
                 value={missedDate}
               />
             </label>
           </div>
 
-          {filteredMistakes.length > 0 ? (
+          {page === undefined ? current === undefined ? (
+            <p role="status">{t("Loading saved progress...")}</p>
+          ) : (
+            <button type="button" className={buttonClass("secondary")} onClick={() => setQuery({ ...query })}>{t("Retry")}</button>
+          ) : page.matched > 0 ? (
             <ul className="grid gap-3">
-              {filteredMistakes.slice(0, 6).map((mistake) => (
-                <li className="grid gap-2 rounded-md border border-ink/10 bg-paper px-3 py-3 text-sm" key={mistake.id}>
+              {page.rows.map((mistake) => (
+                <li className="grid min-w-0 gap-2 rounded-md border border-ink/10 bg-paper px-3 py-3 text-sm [overflow-wrap:anywhere]" key={mistake.id}>
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <p className="min-w-0 break-words font-semibold leading-6 text-ink [overflow-wrap:anywhere]">
                       {mistake.prompt}
@@ -1020,7 +1046,7 @@ function MistakeNotebookPanel({ mistakes }: { mistakes: readonly MistakeNotebook
                   </div>
                   <ul className="flex flex-wrap gap-2 text-xs font-semibold uppercase tracking-wide text-ink/65">
                     <li className="rounded bg-white px-2 py-1">{t(categoryLabels[mistake.category])}</li>
-                    <li className="rounded bg-white px-2 py-1">{mistake.tags.map(formatTag).join(", ")}</li>
+                    <li className="rounded bg-white px-2 py-1">{mistake.tags.map((item) => t(formatTag(item))).join(", ")}</li>
                     <li className="rounded bg-white px-2 py-1">{mistake.errorTypes.map((item) => t(errorTypeCopy[item].label)).join(", ")}</li>
                     <li className="rounded bg-white px-2 py-1">{formatDate(new Date(mistake.missedAt))}</li>
                   </ul>
@@ -1033,6 +1059,15 @@ function MistakeNotebookPanel({ mistakes }: { mistakes: readonly MistakeNotebook
           ) : (
             <p className="rounded-md bg-paper px-3 py-2 text-sm text-ink/70">{t("No saved mistakes match these filters.")}</p>
           )}
+          {page && page.matched > notebookPageSize ? (
+            <div className="flex flex-wrap items-center gap-3">
+              <button type="button" className={buttonClass("secondary")} disabled={page.offset === 0}
+                onClick={() => setQuery({ filters, offset: page.offset - notebookPageSize })}>{t("Previous")}</button>
+              <span aria-live="polite">{formatNumber(page.offset + 1)}–{formatNumber(page.offset + page.rows.length)} / {formatNumber(page.matched)}</span>
+              <button type="button" className={buttonClass("secondary")} disabled={page.offset + notebookPageSize >= page.matched}
+                onClick={() => setQuery({ filters, offset: page.offset + notebookPageSize })}>{t("Next")}</button>
+            </div>
+          ) : null}
         </>
       ) : (
         <p className="rounded-md bg-paper px-3 py-2 text-sm text-ink/70">
@@ -1368,10 +1403,6 @@ function personalBestMeta(best: PersonalBestRecord, i18n: ReturnType<typeof useI
   }
 
   return `${t(formatTag(best.difficulty))} - ${timeMode}`;
-}
-
-function uniqueSorted<TValue extends string>(values: readonly TValue[]): TValue[] {
-  return Array.from(new Set(values)).sort((first, second) => first.localeCompare(second));
 }
 
 function metricTestId(label: string): string {

@@ -2,6 +2,9 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { DashboardContent, ProgressContent, createTodaysPractice } from "@/features/progress/ProgressViews";
+import { matchesNotebookFilters } from "@/features/progress/notebookPage";
+import { loadProgressSnapshot, loadNotebookPage } from "@/features/progress/progressSnapshot";
+import { MemoryAppStorage } from "@/tests/unit/memoryAppStorage";
 import type { ProgressSummary } from "@/features/progress/progressAggregation";
 import { createWholeProductActivitySummary } from "@/features/progress/wholeProductActivity";
 import type { FitStoryRecord, PracticeAttemptRecord } from "@/features/case-practice/practiceTypes";
@@ -106,6 +109,33 @@ describe("progress views", () => {
 
     expect(within(notebook).getByText("Margin miss")).toBeInTheDocument();
     expect(within(notebook).queryByText("Arithmetic miss")).not.toBeInTheDocument();
+  });
+
+  it("keeps evening mistakes on the displayed date and retries the active filter", () => {
+    const evening = { ...mistakes[0], missedAt: "2026-12-12T02:50:00Z" };
+    expect(matchesNotebookFilters(evening, { missedDate: "2026-12-11" }, "America/Toronto")).toBe(true);
+    expect(matchesNotebookFilters(evening, { missedDate: "2026-12-12" }, "America/Toronto")).toBe(false);
+    render(<ProgressContent summary={{ ...populatedSummary(), mistakeNotebook: mistakes }} />);
+    const panel = within(screen.getByTestId("mistake-notebook"));
+    fireEvent.change(panel.getByLabelText("Category"), { target: { value: "business_math" } });
+    expect(panel.getByRole("link", { name: "Retry filtered (1)" }).getAttribute("href")).toMatch(/count=1&source=mistake_notebook#category=business_math/);
+    expect(panel.getByRole("link", { name: "Retry all (2)" }).getAttribute("href")).toContain("count=2");
+  });
+
+  it("keeps only a bounded preview and still filters across all notebook pages", async () => {
+    const storage = new MemoryAppStorage();
+    for (let index = 0; index < 8; index += 1) {
+      await storage.put("mistake_notebook", { ...mistakes[0], id: String(index), prompt: "Miss " + index });
+    }
+    await storage.put("mistake_notebook", mistakes[1]);
+    const dashboard = await loadProgressSnapshot(storage, { notebook: "omit" });
+    expect(dashboard.summary.mistakeNotebook).toEqual([]);
+    expect(dashboard.summary.notebookPage).toBeUndefined();
+    const progress = await loadProgressSnapshot(storage, { notebook: "preview" });
+    expect(progress.summary.notebookPage?.rows).toHaveLength(6);
+    expect(progress.summary.notebookPage?.total).toBe(9);
+    expect((await loadNotebookPage(storage, { category: "business_math" }, 6)).page.rows).toHaveLength(2);
+    expect((await loadNotebookPage(storage, { tag: "addition" }, 0)).page.rows[0].prompt).toBe("Arithmetic miss");
   });
 
   it("builds the deterministic daily workout", () => {

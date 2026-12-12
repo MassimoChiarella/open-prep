@@ -14,6 +14,7 @@ import {
 import type { CreatedDrillSession } from "@/features/drills/sessionFactory";
 import { createWeaknessModeDrillSession } from "@/features/drills/weaknessMode";
 import { useI18n } from "@/features/i18n/I18nProvider";
+import { matchesNotebookFilters } from "@/features/progress/notebookPage";
 import { localDateKey } from "@/features/progress/localCalendar";
 import { createQuestionPackPoolSession } from "@/features/question-packs/questionPackPool";
 import {
@@ -175,7 +176,8 @@ function createLocalSession(
   selectedPacks: QuestionPackRecord[]
 ): LocalCreatedSession {
   if (mode === "retry_missed") {
-    return createRetryMissedDrillSession(mistakes, { questionCount, startedAt });
+    const filters = Object.fromEntries(new URLSearchParams(window.location.hash.slice(1)));
+    return createRetryMissedDrillSession(mistakes.filter((item) => matchesNotebookFilters(item, filters)), { questionCount, startedAt });
   }
 
   if (mode === "daily_workout") {

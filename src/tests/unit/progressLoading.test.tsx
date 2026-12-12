@@ -19,6 +19,20 @@ describe("progress loading lifecycle", () => {
     loadProgress.mockImplementation((_options: unknown, signal: AbortSignal) => new Promise<ProgressSummary>((resolve) => jobs.push({ resolve, signal })));
   });
 
+  it("refreshes progress on return and rejects a delayed older result", async () => {
+    const view = render(<DashboardProgressView />);
+    act(() => { window.dispatchEvent(new Event("focus")); });
+    expect(jobs).toHaveLength(2);
+    expect(jobs[0].signal.aborted).toBe(true);
+    await act(async () => jobs[0].resolve(createProgressSummary({ sessions: [] })));
+    expect(screen.getByTestId("progress-loading-state")).toBeInTheDocument();
+    await act(async () => jobs[1].resolve(createProgressSummary({ sessions: [] })));
+    expect(screen.queryByTestId("progress-loading-state")).toBeNull();
+    view.unmount();
+    window.dispatchEvent(new Event("focus"));
+    expect(jobs).toHaveLength(2);
+  });
+
   it("cancels dashboard loading on navigation", () => {
     const view = render(<DashboardProgressView />);
     expect(screen.getByTestId("progress-loading-state")).toBeInTheDocument();

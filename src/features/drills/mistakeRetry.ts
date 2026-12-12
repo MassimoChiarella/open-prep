@@ -24,13 +24,15 @@ export interface CreateReviewDrillSessionOptions extends CreateRetryMissedDrillS
   retrySchedules: readonly RetryScheduleRecord[];
 }
 
-export function buildRetryMissedDrillHref(questionCount: number): string {
+export function buildRetryMissedDrillHref(questionCount: number, filters: import("@/features/progress/notebookPage").NotebookFilters = {}): string {
   const params = new URLSearchParams({
     count: String(Math.max(1, Math.min(10, questionCount))),
     source: retryMissedSourceParam
   });
 
-  return `/drills/session?${params.toString()}`;
+  // Keep the review criteria in the fragment, outside HTTP requests and analytics.
+  const criteria = new URLSearchParams(Object.entries(filters).filter(([, value]) => value));
+  return `/drills/session?${params.toString()}${criteria.size ? "#" + criteria.toString() : ""}`;
 }
 
 export function buildReviewDrillHref(questionCount: number): string {

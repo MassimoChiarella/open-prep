@@ -1,4 +1,4 @@
-import { loadProgressSnapshot } from "@/features/progress/progressSnapshot";
+import { loadNotebookPage, loadProgressSnapshot } from "@/features/progress/progressSnapshot";
 import type { ProgressWorkerRequest } from "@/features/progress/browserProgress";
 import { createIndexedDbAppStorage } from "@/lib/storage/indexedDbAppStorage";
 import { AppStorageConflictError, type AppStorage } from "@/lib/storage/appStorageTypes";
@@ -7,6 +7,11 @@ self.onmessage = async (event: MessageEvent<ProgressWorkerRequest>) => {
   let storage: AppStorage | undefined;
   try {
     storage = createIndexedDbAppStorage();
+    if ("operation" in event.data && event.data.operation === "notebook") {
+      const result = await loadNotebookPage(storage, event.data.filters, event.data.offset);
+      self.postMessage({ status: "loaded", ...result });
+      return;
+    }
     const result = "operation" in event.data
       ? await (await import("@/features/drills/storedSessionSummary")).loadStoredSessionSummaryDetail(
         storage, event.data.sessionId, undefined,

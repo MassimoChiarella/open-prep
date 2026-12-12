@@ -3,9 +3,20 @@ import {
   type CreateProgressSummaryOptions,
   type ProgressSummary
 } from "@/features/progress/progressAggregation";
+import { createNotebookPage, sortMistakes, type NotebookFilters } from "@/features/progress/notebookPage";
 import type { AppStorage } from "@/lib/storage/appStorageTypes";
 
-export type ProgressLoadOptions = Pick<CreateProgressSummaryOptions, "now" | "recentSessionLimit" | "timeZone">;
+export type ProgressLoadOptions = Pick<CreateProgressSummaryOptions, "now" | "recentSessionLimit" | "timeZone"> & {
+  notebook?: "omit" | "preview";
+};
+
+export async function loadNotebookPage(storage: AppStorage, filters: NotebookFilters, offset: number) {
+  const generation = await storage.getGeneration();
+  const records = await storage.getAll("mistake_notebook");
+  const page = createNotebookPage(records.sort(sortMistakes), filters, offset);
+  await assertProgressGeneration(storage, generation);
+  return { generation, page };
+}
 
 /** Read one consistent lifetime snapshot; aggregation runs after its transaction closes. */
 export async function loadProgressSnapshot(
@@ -29,6 +40,8 @@ export async function loadProgressSnapshot(
     practiceRecords: snapshot.practice_records
   });
   await assertProgressGeneration(storage, generation);
+  if (options.notebook === "preview") summary.notebookPage = createNotebookPage(summary.mistakeNotebook);
+  if (options.notebook !== undefined) summary.mistakeNotebook = [];
   return { generation, summary };
 }
 
