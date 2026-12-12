@@ -9,6 +9,7 @@ import { submitAnswer } from "@/features/drills/answerSubmission";
 import {
   buildDrillDraftKey,
   loadInProgressDrillSession,
+  orderedRetryTargets,
   persistCompletedDrillSession,
   persistInProgressDrillSession
 } from "@/features/drills/drillPersistence";
@@ -68,6 +69,7 @@ interface ActiveDrillSessionProps {
   lockedModeSummary?: LockedModeSummaryItem[];
   questions: Question[];
   queueTitle?: string;
+  scopeByRetryTargets?: boolean;
   sessionEyebrow?: string;
   sessionTimerDescription?: string;
   sessionTitle?: string;
@@ -116,6 +118,7 @@ export function ActiveDrillSession({
   lockedModeSummary = [],
   queueTitle = "Generated Questions",
   questions: initialQuestions,
+  scopeByRetryTargets = false,
   sessionEyebrow = "Practice",
   sessionTimerDescription,
   sessionTitle = "Active Drill Session",
@@ -165,15 +168,17 @@ export function ActiveDrillSession({
     setDraftSaveFailed(true);
   }, []);
 
-  const draftKey = useMemo(
-    () =>
-      buildDrillDraftKey(
-        typeof window === "undefined" ? "" : `${window.location.pathname}${window.location.search}`,
-        initialSession.settings,
-        draftKeyScope
-      ),
-    [draftKeyScope, initialSession.settings]
-  );
+  const { draftKey, legacyRetryDraft } = useMemo(() => {
+    const route = typeof window === "undefined" ? "" : `${window.location.pathname}${window.location.search}`;
+    const key = buildDrillDraftKey(route, initialSession.settings, draftKeyScope);
+    if (!scopeByRetryTargets) return { draftKey: key };
+
+    const targets = orderedRetryTargets(initialSession, initialQuestions);
+    return {
+      draftKey: buildDrillDraftKey(route, initialSession.settings, JSON.stringify([targets, draftKeyScope])),
+      legacyRetryDraft: { draftKey: key, targets }
+    };
+  }, [draftKeyScope, initialQuestions, initialSession, scopeByRetryTargets]);
 
   const progress = useMemo(() => getDrillProgressSummary(session), [session]);
   const currentQuestion = getCurrentQuestion(session, questionQueue);
@@ -384,7 +389,7 @@ export function ActiveDrillSession({
       try {
         storage = storageFactory();
         const generation = await storage.getGeneration();
-        const draft = await loadInProgressDrillSession(storage, draftKey);
+        const draft = await loadInProgressDrillSession(storage, draftKey, legacyRetryDraft);
         const token = draft?.token ?? (await storage.getDrillSession(sessionRef.current.id)).token;
         if (cancelled) return;
         if (token.generation !== generation || (draft === undefined && token.exists)) {
@@ -416,7 +421,7 @@ export function ActiveDrillSession({
     return () => {
       cancelled = true;
     };
-  }, [draftKey, draftLoadAttempt, storageFactory]);
+  }, [draftKey, draftLoadAttempt, legacyRetryDraft, storageFactory]);
 
   useEffect(() => {
     if (!draftLoaded || session.score !== undefined || writeConflict || writeToken.current === undefined) {

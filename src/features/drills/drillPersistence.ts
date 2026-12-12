@@ -49,14 +49,29 @@ export function buildDrillDraftKey(
   return `${route}${scope === undefined ? "" : `:${JSON.stringify(scope)}`}:${JSON.stringify(settings)}`;
 }
 
+export function orderedRetryTargets(session: DrillSession, questions: readonly Question[]): string[] {
+  const byId = new Map(questions.map((question) => [question.id, question]));
+  return session.questionIds.flatMap((id) => retryMistakeId(byId.get(id)) ?? []);
+}
+
 export async function loadInProgressDrillSession(
   storage: AppStorage,
-  draftKey: string
+  draftKey: string,
+  legacyRetryDraft?: { draftKey: string; targets: readonly string[] }
 ): Promise<{ questions: Question[]; session: DrillSession; questionStartedAtMs?: number; token: DrillSessionWriteToken } | undefined> {
   const candidate = await storage.getLatestDrillDraft(draftKey);
 
   if (candidate === undefined) {
-    return undefined;
+    if (!legacyRetryDraft?.targets.length) return undefined;
+    // Older retry keys identified only the settings and pool. Preserve the revision
+    // token so the next ordinary save moves a matching draft to the scoped key.
+    const legacy = await loadInProgressDrillSession(storage, legacyRetryDraft.draftKey);
+    if (!legacy) return undefined;
+    const saved = orderedRetryTargets(legacy.session, legacy.questions);
+    const expected = legacyRetryDraft.targets;
+    return saved.length === expected.length && saved.every((id, index) => id === expected[index])
+      ? legacy
+      : undefined;
   }
 
   const current = await storage.getDrillSession(candidate.id);
