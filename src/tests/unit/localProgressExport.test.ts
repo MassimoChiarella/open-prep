@@ -73,7 +73,7 @@ describe("local progress export schema", () => {
   it("accepts a skip only for blank, unsuccessful responses", () => {
     const imported = emptyProgressExport("2026-12-12T00:00:00.000Z");
     const response = {
-      id: "response", sessionId: "session", questionId: "question", skipped: true, isCorrect: false,
+      id: "response", sessionId: "session", questionId: "question", skipped: true as const, isCorrect: false,
       rawInput: "", submittedAt: imported.exportedAt, timeTakenSeconds: 0, errorTypes: []
     };
     imported.stores.responses.push(response);

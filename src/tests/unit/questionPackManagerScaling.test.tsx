@@ -136,11 +136,13 @@ describe("QuestionPackManager installed-library scaling", () => {
     const storage = new MemoryAppStorage();
     await storage.put("question_packs", pack(0));
     const gate = deferred<void>();
-    const remove = storage.delete.bind(storage);
-    const deleteSpy = vi.spyOn(storage, "delete").mockImplementation(async (...args) => {
+    const remove = storage.atomic.bind(storage);
+    const deleteSpy = vi.fn();
+    storage.atomic = async (options, decide) => {
+      deleteSpy();
       await gate.promise;
-      await remove(...args);
-    });
+      return remove(options, decide);
+    };
 
     render(<QuestionPackManager storageFactory={() => storage} />);
     await screen.findByText("Showing 1 of 1 installed packs.");
@@ -158,7 +160,7 @@ describe("QuestionPackManager installed-library scaling", () => {
     await waitFor(() => expect(storage.peekAll("question_packs")).toEqual([]));
     expect(screen.getByText("No question packs installed.")).toBeInTheDocument();
     expect(screen.queryByText(/Showing .* installed packs/)).not.toBeInTheDocument();
-    deleteSpy.mockRestore();
+    storage.atomic = remove;
   });
 });
 
