@@ -5,6 +5,7 @@ import { maxNumericInputLength } from "@/lib/validation/inputLimits";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
+import { useUnsavedNavigationGuard } from "@/components/useUnsavedChangesGuard";
 import { ExhibitAnswerInput } from "@/features/exhibits/ExhibitAnswerInput";
 import { LazyExhibitChart, prepareExhibitChart } from "@/features/exhibits/LazyExhibitChart";
 import { isExhibitChartDataset } from "@/features/exhibits/exhibitChartData";
@@ -89,6 +90,7 @@ export function ExhibitSprint({
   const [answerDraft, setAnswerDraft] = useState("");
   const [answerLocale, setAnswerLocale] = useState<string>(locale);
   const [feedback, setFeedback] = useState<SprintFeedback>();
+  const [discardedSave, setDiscardedSave] = useState(false);
   const [results, setResults] = useState<SprintResult[]>([]);
   const [secondsRemaining, setSecondsRemaining] = useState<number | null>(0);
   const [rememberTiming, setRememberTiming] = useState(false);
@@ -109,6 +111,23 @@ export function ExhibitSprint({
   const retrySaveRef = useRef<() => Promise<void>>();
   const warningAnnouncedRef = useRef(false);
   const item = items[questionIndex];
+  const promptRef = useRef<HTMLHeadingElement>(null);
+  const exitMessage = feedback?.saveStatus === "saving"
+    ? t("Leave this active session? A local save is still pending.")
+    : feedback?.saveStatus === "error" || discardedSave
+      ? t("Leave this active session? Some recent progress could not be saved on this device.")
+      : t("Leave this active session? Submitted progress is saved on this device.");
+  useUnsavedNavigationGuard({
+    interceptLinks: false,
+    isDirty: phase === "active" && (feedback?.saveStatus === "saving" || feedback?.saveStatus === "error"),
+    message: exitMessage
+  });
+
+  useEffect(() => {
+    if (phase === "setup") return;
+    promptRef.current?.focus({ preventScroll: true });
+    promptRef.current?.scrollIntoView?.({ block: "start" });
+  }, [phase, questionIndex]);
 
   const submitCurrent = useCallback(
     async (requestedTimeout = false) => {
@@ -306,6 +325,7 @@ export function ExhibitSprint({
             setQuestionIndex(0);
             setAnswerDraft("");
             setFeedback(undefined);
+            setDiscardedSave(false);
             setResults([]);
             setActiveTimingAccommodation(timingAccommodation);
             setSecondsRemaining(effectiveQuestionSeconds(nextItems[0], timingAccommodation));
@@ -335,7 +355,7 @@ export function ExhibitSprint({
       <section className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-6" data-testid="exhibit-sprint-summary">
         <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 border border-ink/15 border-t-2 border-t-teal bg-white p-5 sm:p-6">
           <p className="text-sm font-semibold uppercase tracking-wide text-teal">{t("Sprint complete")}</p>
-          <h2 className="text-2xl font-semibold text-ink">
+          <h2 className="scroll-mt-4 text-2xl font-semibold text-ink" ref={promptRef} tabIndex={-1}>
             {t("{correct} of {total} correct", {
               correct: formatNumber(correctCount),
               total: formatNumber(results.length)
@@ -349,6 +369,7 @@ export function ExhibitSprint({
           <p className="text-sm font-semibold text-ink/70" data-testid="exhibit-sprint-summary-timing">
             {t("Timing accommodation")}: {t(timingAccommodationLabels[activeTimingAccommodation])}
           </p>
+          {discardedSave ? <p role="status">{t("Local save unavailable")}</p> : null}
         </div>
         <ol className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3">
           {results.map((result, index) => (
@@ -386,13 +407,13 @@ export function ExhibitSprint({
   }
 
   return item === undefined ? null : (
-    <section className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5" data-testid="exhibit-sprint-active">
+    <section className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5" data-focused-task-exit-message={exitMessage} data-testid="exhibit-sprint-active">
       <header className="grid min-w-0 gap-4 border border-ink/15 border-t-2 border-t-coral bg-white p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start">
         <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2" data-testid="exhibit-sprint-prompt">
           <p className="text-xs font-semibold uppercase tracking-wide text-coral">
             {t(timingAccommodationLabels[activeTimingAccommodation])}
           </p>
-          <h2 className="min-w-0 text-xl font-semibold text-ink [overflow-wrap:anywhere]">{item.question.prompt}</h2>
+          <h2 className="min-w-0 scroll-mt-12 text-xl font-semibold text-ink [overflow-wrap:anywhere]" ref={promptRef} tabIndex={-1}>{item.question.prompt}</h2>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-3 sm:grid sm:justify-items-end">
           <div className="text-start sm:text-end">
@@ -472,6 +493,10 @@ export function ExhibitSprint({
                 className="inline-flex min-h-11 items-center justify-center rounded-md bg-ink px-4 text-sm font-semibold text-white transition hover:bg-teal motion-reduce:transform-none active:scale-[0.98] disabled:opacity-60"
                 disabled={feedback.saveStatus === "saving"}
                 onClick={() => {
+                  if (feedback.saveStatus === "error") {
+                    if (!window.confirm(t("Continue without saving this answer? You will lose the option to retry saving it."))) return;
+                    setDiscardedSave(true);
+                  }
                   retrySaveRef.current = undefined;
                   const nextIndex = questionIndex + 1;
 

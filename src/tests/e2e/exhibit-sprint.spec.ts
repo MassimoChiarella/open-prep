@@ -54,6 +54,18 @@ for (const width of [320, 390]) {
     expect(exhibit).not.toBeNull();
     expect((prompt?.y ?? 0) + (prompt?.height ?? 0)).toBeLessThan(exhibit?.y ?? 0);
     expect((timer?.y ?? 0) + (timer?.height ?? 0)).toBeLessThanOrEqual(exhibit?.y ?? 0);
+    await page.getByLabel("Answer", { exact: true }).fill("45.8%");
+    await page.getByRole("button", { name: "Submit Answer" }).click();
+    await page.getByRole("button", { name: "Next Question" }).click();
+    const next = page.getByTestId("exhibit-sprint-prompt").getByRole("heading");
+    await expect(next).toBeFocused();
+    await expect(next).toBeInViewport();
+    await expect(page.getByRole("timer")).toBeInViewport();
+    const promptDialog = page.waitForEvent("dialog");
+    const leave = page.getByRole("link", { name: "Practice Individual Exhibits" }).click();
+    await (await promptDialog).dismiss();
+    await leave;
+    await expect(page.getByText("Question 2 of 3")).toBeVisible();
   });
 }
 

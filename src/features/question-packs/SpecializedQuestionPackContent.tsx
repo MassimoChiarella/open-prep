@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 
 import { PageHeader } from "@/components/PageHeader";
+import { confirmFocusedTaskExit } from "@/components/confirmFocusedTaskExit";
 import { ActiveDrillSession } from "@/features/drills/ActiveDrillSession";
 import { BenchmarkSelectionView } from "@/features/benchmarks/BenchmarkSelectionView";
 import { createBenchmarkSession, findBenchmarkTest } from "@/features/benchmarks/benchmarkSession";
@@ -115,7 +116,13 @@ export function QuestionPackExhibitSprintContent({
     <QuestionPackContentBoundary pack={singleSourcePack}>
       <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-8 px-4 py-8 sm:px-6 lg:px-8">
         <PageHeader
-          action={{ href: backHref, label: t("Practice Individual Exhibits") }}
+          action={{
+            href: backHref,
+            label: t("Practice Individual Exhibits"),
+            onClick: (event) => {
+              if (document.querySelector("[data-focused-task-exit-message]") !== null) confirmFocusedTaskExit(event, t);
+            }
+          }}
           description={t("Complete three to five exhibit questions with a timing choice for each sprint.")}
           eyebrow={t("Timed Practice")}
           title={t("Exhibit Sprint")}

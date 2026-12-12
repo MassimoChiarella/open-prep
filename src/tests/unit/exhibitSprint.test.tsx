@@ -39,6 +39,13 @@ describe("ExhibitSprint", () => {
     fireEvent.click(screen.getByRole("button", { name: "Submit Answer" }));
     const retry = await screen.findByRole("button", { name: "Retry Save" });
     const original = structuredClone(storage.peekAll("exhibit_attempts"));
+    expect(screen.getByTestId("exhibit-sprint-active")).toHaveAttribute(
+      "data-focused-task-exit-message", expect.stringContaining("could not be saved")
+    );
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    fireEvent.click(screen.getByRole("button", { name: "Next Question" }));
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(retry).toBeEnabled();
     fireEvent.click(retry);
     await waitFor(() => expect(screen.getByRole("button", { name: "Next Question" })).toBeEnabled());
     expect(screen.queryByRole("button", { name: "Retry Save" })).not.toBeInTheDocument();
@@ -46,6 +53,10 @@ describe("ExhibitSprint", () => {
     expect(storage.peekAll("exhibit_attempts")).toEqual(original);
     fireEvent.click(screen.getByRole("button", { name: "Next Question" }));
     expect(screen.getByText("Question 2 of 3")).toBeInTheDocument();
+    expect(within(screen.getByTestId("exhibit-sprint-prompt")).getByRole("heading")).toHaveFocus();
+    expect(screen.getByTestId("exhibit-sprint-active")).toHaveAttribute(
+      "data-focused-task-exit-message", expect.stringContaining("is saved")
+    );
   });
 
   it("selects three to five diverse questions deterministically", () => {
