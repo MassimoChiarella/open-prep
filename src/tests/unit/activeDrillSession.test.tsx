@@ -168,8 +168,22 @@ describe("ActiveDrillSession", () => {
     expect(screen.getByTestId("active-feedback-panel")).not.toHaveTextContent("Correct.");
   });
 
+  it("skips history enrichment when the completed drill has no correct answers", async () => {
+    const storage = new MemoryAppStorage();
+    const pages = vi.spyOn(storage, "getPage");
+    const created = createDrillSession({ seed: "wrong-only", settings: {
+      questionCount: 1, tags: ["addition"], feedbackMode: "end_of_session", timeMode: "untimed"
+    } });
+    await renderRecoveredSession(<ActiveDrillSession initialSession={created.session} questions={created.questions} storageFactory={() => storage} />);
+    fireEvent.change(screen.getByLabelText("Answer"), { target: { value: "999999" } });
+    fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+    expect(await screen.findByText("Session saved on this device.")).toBeVisible();
+    expect(pages).not.toHaveBeenCalled();
+  });
+
   it("saves accommodated sessions without awarding standard personal bests", async () => {
     const storage = new MemoryAppStorage();
+    const pages = vi.spyOn(storage, "getPage");
     const created = createDrillSession({
       seed: "active-accommodation-personal-best",
       settings: {
@@ -195,6 +209,7 @@ describe("ActiveDrillSession", () => {
     fireEvent.click(screen.getByRole("button", { name: "Submit" }));
 
     expect(await screen.findByText("Session saved on this device.")).toBeInTheDocument();
+    expect(pages).not.toHaveBeenCalled();
     expect(screen.getByTestId("session-summary-timing")).toHaveTextContent("Time and a half");
     expect(screen.queryByTestId("session-summary-new-bests")).not.toBeInTheDocument();
     expect(await storage.get("drill_sessions", created.session.id)).toMatchObject({

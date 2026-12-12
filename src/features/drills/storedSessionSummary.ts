@@ -3,6 +3,7 @@ import { loadLatestStoredSessionSummarySnapshot, loadStoredDrillSessionHistory, 
 import type { SessionSummarySnapshot } from "@/features/drills/sessionSummary";
 import { createPersonalBestRecords, findSourcePersonalBests } from "@/features/progress/personalBests";
 import { assertProgressGeneration } from "@/features/progress/progressSnapshot";
+import { isStandardPersonalBestEligible } from "@/features/timing/timingAccommodation";
 import type { AppStorage } from "@/lib/storage/appStorageTypes";
 
 export interface StoredSessionSummaryDetail {
@@ -32,19 +33,37 @@ export async function loadStoredSessionSummaryDetail(
   // Release the bounded session before the lifetime personal-best and benchmark scans.
   await onSnapshot?.(snapshot, generation);
   signal?.throwIfAborted();
-  const [sessions, responses, benchmarkResults] = await Promise.all([
-    loadStoredDrillSessionHistory(storage), loadStoredResponseHistory(storage), storage.getAll("benchmark_results")
-  ]);
-  signal?.throwIfAborted();
-  const sourceIds = [snapshot.id, ...benchmarkResults.filter((result) => result.sessionId === snapshot.id).map((result) => result.id)];
-  const benchmarkResult = benchmarkResults.find((result) => result.sessionId === snapshot.id);
-  const bests = findSourcePersonalBests(createPersonalBestRecords({ benchmarkResults, responses, sessions }), sourceIds);
+  const eligible = snapshot.score.correctCount > 0 && isStandardPersonalBestEligible(snapshot.settings.timingAccommodation);
+  const { labels, benchmarkResult } = await readPersonalBests(storage, snapshot.id, eligible, signal);
   await assertProgressGeneration(storage, generation);
   return { generation, detail: {
-    newBestLabels: bests.map((best) => best.label),
+    newBestLabels: labels,
     ...(benchmarkResult === undefined ? {} : { repeatHref: buildBenchmarkSelectionHref(
       benchmarkResult.benchmarkId, /^question-pack:(?<packId>[^:]+):version:/.exec(benchmarkResult.benchmarkId)?.groups?.packId
     ) }),
     snapshot
   } };
+}
+
+/** The current drill already has a snapshot. Never send its answers back to the view. */
+export async function loadLiveBestLabels(storage: AppStorage, sessionId: string, generation: number, signal?: AbortSignal) {
+  await assertProgressGeneration(storage, generation);
+  signal?.throwIfAborted();
+  const { labels } = await readPersonalBests(storage, sessionId, true, signal);
+  await assertProgressGeneration(storage, generation);
+  return { generation, labels };
+}
+
+async function readPersonalBests(storage: AppStorage, sessionId: string, eligible: boolean, signal?: AbortSignal) {
+  // Archived benchmark results still need their repeat link even without a best.
+  const [sessions, responses, benchmarkResults] = await Promise.all([
+    eligible ? loadStoredDrillSessionHistory(storage) : [],
+    eligible ? loadStoredResponseHistory(storage) : [],
+    storage.getAll("benchmark_results")
+  ]);
+  signal?.throwIfAborted();
+  const matches = benchmarkResults.filter((result) => result.sessionId === sessionId);
+  const sourceIds = [sessionId, ...matches.map((result) => result.id)];
+  const bests = eligible ? findSourcePersonalBests(createPersonalBestRecords({ benchmarkResults, responses, sessions }), sourceIds) : [];
+  return { labels: bests.map((best) => best.label), benchmarkResult: matches[0] };
 }

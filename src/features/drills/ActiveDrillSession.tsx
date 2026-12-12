@@ -7,8 +7,6 @@ import { FormEvent, type RefObject, useCallback, useEffect, useMemo, useRef, use
 import { LocalSaveNotice } from "@/components/LocalSaveNotice";
 import { submitAnswer } from "@/features/drills/answerSubmission";
 import {
-  loadStoredDrillSessionHistory,
-  loadStoredResponseHistory,
   buildDrillDraftKey,
   loadInProgressDrillSession,
   persistCompletedDrillSession,
@@ -38,7 +36,7 @@ import { createSessionSummarySnapshot } from "@/features/drills/sessionSummary";
 import { resolveStrategyTip } from "@/features/drills/strategyTips";
 import { starterQuestionTemplates } from "@/data/questionTemplates/starterTemplates";
 import { generateSimilarQuestionFromTemplates } from "@/features/questions/questionGenerator";
-import { createPersonalBestRecords, findSourcePersonalBests } from "@/features/progress/personalBests";
+import { loadBrowserLiveBestLabels } from "@/features/progress/browserProgress";
 import { useI18n } from "@/features/i18n/I18nProvider";
 import {
   isStandardPersonalBestEligible,
@@ -487,31 +485,6 @@ export function ActiveDrillSession({
             persistedSessionIds.current.add(completedSession.id);
             setDraftSaveFailed(false);
             setSaveStatus("saved");
-            const sourceIds = [completedSession.id];
-
-            if (benchmarkId !== undefined) {
-              sourceIds.push(`benchmark-result-${benchmarkId}-${completedSession.id}`);
-            }
-
-            const [sessions, responses, benchmarkResults] = await Promise.all([
-              loadStoredDrillSessionHistory(storage),
-              loadStoredResponseHistory(storage),
-              storage.getAll("benchmark_results")
-            ]);
-            const bests = findSourcePersonalBests(
-              createPersonalBestRecords({
-                benchmarkResults: benchmarkResults.filter((result) =>
-                  isStandardPersonalBestEligible(result.timingAccommodation)
-                ),
-                responses,
-                sessions: sessions.filter((storedSession) =>
-                  isStandardPersonalBestEligible(storedSession.settings.timingAccommodation)
-                )
-              }),
-              sourceIds
-            );
-
-            setNewBestLabels(bests.map((best) => best.label));
           } finally {
             storage.close();
           }
@@ -531,6 +504,17 @@ export function ActiveDrillSession({
       void Promise.resolve().then(() => setSaveStatus("error"));
     }
   }, [benchmarkId, completedSession, completedSummary, draftLoaded, flagWriteFailure, questionQueue, saveAttempt, storageFactory, writeConflict]);
+
+  useEffect(() => {
+    if (saveStatus !== "saved" || !completedSession?.score?.correctCount ||
+        !isStandardPersonalBestEligible(completedSession.settings.timingAccommodation) ||
+        writeToken.current === undefined) return;
+    const controller = new AbortController();
+    void loadBrowserLiveBestLabels(storageFactory, completedSession.id, writeToken.current.generation, controller.signal)
+      .then((labels) => { if (!controller.signal.aborted) setNewBestLabels(labels); })
+      .catch(() => { /* Optional enrichment must never retry or invalidate a committed save. */ });
+    return () => controller.abort();
+  }, [completedSession, saveStatus, storageFactory]);
 
   useEffect(() => {
     if (!draftLoaded) return;

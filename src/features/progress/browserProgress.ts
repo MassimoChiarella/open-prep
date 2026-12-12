@@ -1,5 +1,5 @@
 import type { ProgressSummary } from "@/features/progress/progressAggregation";
-import { loadStoredSessionSummaryDetail, type StoredSessionSummaryDetail, type StoredSessionSummarySnapshotListener } from "@/features/drills/storedSessionSummary";
+import { loadLiveBestLabels, loadStoredSessionSummaryDetail, type StoredSessionSummaryDetail, type StoredSessionSummarySnapshotListener } from "@/features/drills/storedSessionSummary";
 import type { SessionSummarySnapshot } from "@/features/drills/sessionSummary";
 import type { NotebookFilters } from "@/features/progress/notebookPage";
 import { assertProgressGeneration, loadNotebookPage, loadProgressSnapshot, type ProgressLoadOptions } from "@/features/progress/progressSnapshot";
@@ -8,6 +8,7 @@ import { createIndexedDbAppStorage } from "@/lib/storage/indexedDbAppStorage";
 import { AppStorageConflictError, type AppStorage } from "@/lib/storage/appStorageTypes";
 
 export type ProgressWorkerRequest = ProgressLoadOptions |
+  { operation: "live_bests"; sessionId: string; generation: number } |
   { operation: "notebook"; filters: NotebookFilters; offset: number } | { operation: "stored_session"; sessionId?: string };
 
 export class UnverifiedStoredSessionSummaryError extends Error {
@@ -33,6 +34,14 @@ export async function loadBrowserProgressSummary(
 export async function loadBrowserNotebookPage(filters: NotebookFilters, offset: number, signal: AbortSignal) {
   return (await loadBrowserProgressResult({ operation: "notebook", filters, offset },
     (storage) => loadNotebookPage(storage, filters, offset), signal)).page;
+}
+
+export async function loadBrowserLiveBestLabels(
+  storageFactory: () => AppStorage, sessionId: string, generation: number, signal: AbortSignal
+): Promise<string[]> {
+  const result = await loadBrowserProgressResult({ operation: "live_bests", sessionId, generation },
+    (storage) => loadLiveBestLabels(storage, sessionId, generation, signal), signal, storageFactory);
+  return result.labels;
 }
 
 export async function loadBrowserStoredSessionSummary(

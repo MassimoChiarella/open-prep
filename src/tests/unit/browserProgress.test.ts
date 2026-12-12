@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { loadBrowserProgressSummary, loadBrowserStoredSessionSummary } from "@/features/progress/browserProgress";
+import { loadBrowserLiveBestLabels, loadBrowserProgressSummary, loadBrowserStoredSessionSummary } from "@/features/progress/browserProgress";
 import { createProgressSummary, type ProgressSummary } from "@/features/progress/progressAggregation";
 import { publishLocalDataInvalidation } from "@/features/settings/localDataInvalidation";
 import { MemoryAppStorage } from "@/tests/unit/memoryAppStorage";
@@ -45,6 +45,17 @@ describe("background progress loading", () => {
     await expect(pending).resolves.toEqual(summary);
     expect(worker.terminate).toHaveBeenCalled();
     expect(read).not.toHaveBeenCalled();
+  });
+
+  it("requests only live best labels for the committed generation", async () => {
+    const read = vi.spyOn(storage, "getPage");
+    const pending = loadBrowserLiveBestLabels(createStorage, "live", 0, new AbortController().signal);
+    const worker = TestWorker.instances[0];
+    expect(worker.postMessage).toHaveBeenCalledWith({ operation: "live_bests", sessionId: "live", generation: 0 });
+    worker.onmessage?.({ data: { status: "loaded", generation: 0, labels: ["Arithmetic accuracy"] } } as MessageEvent);
+    await expect(pending).resolves.toEqual(["Arithmetic accuracy"]);
+    expect(read).not.toHaveBeenCalled();
+    expect(worker.terminate).toHaveBeenCalled();
   });
 
   it("terminates canceled work and ignores its late result", async () => {
