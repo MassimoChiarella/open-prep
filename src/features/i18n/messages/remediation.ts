@@ -3,6 +3,19 @@ import type { PartialMessageCatalog } from "@/features/i18n/i18n";
 type Translations = readonly [string, string, string, string, string, string, string, string, string];
 
 const keys: Record<string, Translations> = {
+  "Retry filtered ({count})": [
+    "Reintentar filtradas ({count})", "Réessayer la sélection ({count})", "Gefilterte wiederholen ({count})",
+    "Repetir filtradas ({count})", "重试筛选结果（{count}）", "重試篩選結果（{count}）", "絞り込んで再挑戦（{count}）",
+    "إعادة المحاولة للنتائج المصفّاة ({count})", "चुने हुए सवाल फिर हल करें ({count})"
+  ],
+  "Retry all ({count})": [
+    "Reintentar todas ({count})", "Tout réessayer ({count})", "Alle wiederholen ({count})",
+    "Repetir todas ({count})", "全部重试（{count}）", "全部重試（{count}）", "すべて再挑戦（{count}）",
+    "إعادة المحاولة للكل ({count})", "सभी फिर हल करें ({count})"
+  ],
+  "Previous": ["Anterior", "Précédent", "Zurück", "Anterior", "上一页", "上一頁", "前へ", "السابق", "पिछला"],
+  "unresolved": ["Sin resolver", "Non résolue", "Offen", "Pendente", "未解决", "未解決", "未解決", "غير محلول", "अनसुलझा"],
+  "resolved": ["Resuelta", "Résolue", "Gelöst", "Resolvida", "已解决", "已解決", "解決済み", "محلول", "हल हो गया"],
   "The active question pool has no questions in this focus area. Choose different drill settings or update your question pool in Settings.": [
     "El banco de preguntas activo no contiene preguntas de esta área. Elige otros ajustes de práctica o actualiza el banco de preguntas en Configuración.",
     "La banque de questions active ne contient aucune question dans ce domaine. Choisissez d’autres réglages d’exercice ou modifiez votre banque de questions dans les paramètres.",

@@ -222,7 +222,8 @@ function ProgressDataLoader({
 }
 
 export function DashboardContent({ summary }: { summary: ProgressSummary }) {
-  const recommendations = useMemo(() => createDeterministicRecommendations(summary), [summary]);
+  const i18n = useI18n();
+  const recommendations = useMemo(() => createDeterministicRecommendations(summary, undefined, i18n), [summary, i18n]);
   const recentSessions = useMemo(() => summary.recentSessions.slice(0, 3), [summary.recentSessions]);
 
   if (summary.isEmpty) {
@@ -273,8 +274,9 @@ function ContentPacksDashboardLink() {
 }
 
 export function ProgressContent({ summary }: { summary: ProgressSummary }) {
-  const { t } = useI18n();
-  const recommendations = useMemo(() => createDeterministicRecommendations(summary), [summary]);
+  const i18n = useI18n();
+  const { t } = i18n;
+  const recommendations = useMemo(() => createDeterministicRecommendations(summary, undefined, i18n), [summary, i18n]);
 
   if (summary.isEmpty) {
     return <EmptyProgressState />;

@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import { createDrillSession } from "@/features/drills/sessionFactory";
+import { locales, translate } from "@/features/i18n/i18n";
+import { drillMessages } from "@/features/i18n/messages/drills";
+import { recommendationsMessages } from "@/features/i18n/messages/recommendations";
 import type { ProgressSummary } from "@/features/progress/progressAggregation";
 import { createWholeProductActivitySummary } from "@/features/progress/wholeProductActivity";
 import { createDeterministicRecommendations } from "@/features/recommendations/recommendationRules";
@@ -8,6 +11,37 @@ import { createDeterministicRecommendations } from "@/features/recommendations/r
 const generatedAt = "2026-06-10T12:00:00.000Z";
 
 describe("createDeterministicRecommendations", () => {
+  it.each(locales.filter((locale) => locale !== "en"))(
+    "localizes all six signals in %s while preserving priority and practice settings", (locale) => {
+      const history = summary({
+        categoryPerformance: [category("arithmetic", 0.6, 24), category("percentages", 0.9, 45.5)],
+        errorBreakdown: [{ count: 3, errorType: "percentage_point_error" }],
+        magnitudeErrorCount: 4,
+        recentSessions: [recentSession("2026-06-03T10:00:00.000Z")],
+        skillPerformance: [skill("reverse_percentage", 0.5)]
+      });
+      const catalog = { [locale]: { ...drillMessages[locale], ...recommendationsMessages[locale] } };
+      const reference = createDeterministicRecommendations(history, generatedAt);
+      const actual = createDeterministicRecommendations(history, generatedAt, {
+        formatNumber: (value, options) => new Intl.NumberFormat(locale, options).format(value),
+        formatPercent: (value) => new Intl.NumberFormat(locale, { style: "percent" }).format(value),
+        t: (key, variables) => translate(catalog, locale, key, variables)
+      });
+      expect(actual).toHaveLength(6);
+      expect(actual[0].title).toContain(drillMessages[locale].Arithmetic);
+      expect(actual[4].reason).toContain(new Intl.NumberFormat(locale).format(45.5));
+      actual.forEach(({ id, title, reason, signal, priority, suggestedSettings }, index) => {
+        expect(reference[index]).toMatchObject({ id, priority, suggestedSettings });
+        expect(title).not.toBe(reference[index].title);
+        expect(reason).not.toBe(reference[index].reason);
+        expect(signal?.label).not.toBe(reference[index].signal?.label);
+        expect(signal?.value).not.toBe(reference[index].signal?.value);
+        expect(translate(catalog, locale, priority)).not.toBe(priority);
+        expect([title, reason, signal?.value].join(" ")).not.toMatch(/\{\w+\}/u);
+      });
+    }
+  );
+
   it("turns each actionable signal into a usable prioritized drill", () => {
     const recommendations = createDeterministicRecommendations(
       summary({
