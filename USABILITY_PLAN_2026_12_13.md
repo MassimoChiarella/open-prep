@@ -27,3 +27,7 @@
 Run focused unit and browser checks locally on the phase changes. Inspect intentional visual differences. Use the repository's verified GitHub Actions deployment with its Windows, cross-browser, hosted artifact, commit and live journey checks. Exercise new behavior on the canonical site with disposable browser storage and Do Not Track. Retain the running site's release identity and test results for each phase. Stop promotion on an unresolved gate, correct the cause and rerun. Never clear real progress to recover a stale install.
 
 Keep all calculation, content, scoring and storage deterministic and local. Preserve the documented Interview Math rule for correct calculations with a wrong unit. Avoid runtime services and extra analytics.
+
+### Two-release upgrade check
+
+Before each promotion, extract the preceding verified `web-output` artifact into a separate directory. Set `OPEN_PREP_PREVIOUS_OUTPUT` to that directory and run `npm run e2e -- offline-upgrade --repeat-each=2` after building the candidate. To replay two downloaded artifacts, also set `OPEN_PREP_UPGRADE_OUTPUT` to the candidate directory. The additional test rejects identical cache IDs, starts with a saved drill, navigates with both releases installed, closes both clients and checks offline navigation and the saved result again. Without a previous artifact the regular CI suite still exercises installation, failed upgrades and recovery using its generated fixture.

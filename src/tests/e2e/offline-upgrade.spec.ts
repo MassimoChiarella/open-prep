@@ -149,11 +149,71 @@ for (const failInstall of [false, true]) {
   });
 }
 
-async function serveGenerations(failInstall: boolean) {
-  const root = path.resolve(process.env.OPEN_PREP_UPGRADE_OUTPUT ?? "out");
+// Set OPEN_PREP_PREVIOUS_OUTPUT to the extracted web-output artifact from the
+// last live release. Serve both exports verbatim, including their real build IDs.
+const previousOutput = process.env.OPEN_PREP_PREVIOUS_OUTPUT;
+if (previousOutput) {
+  test("navigation and saved work survive a switch between two released builds", async ({ browser }) => {
+    const currentOutput = process.env.OPEN_PREP_UPGRADE_OUTPUT ?? "out";
+    const cacheName = async (root: string) => {
+      const marker = JSON.parse(await readFile(path.join(root, "open-prep-release.json"), "utf8"));
+      return marker.artifact.cacheId + ":static";
+    };
+    const before = await cacheName(previousOutput);
+    const after = await cacheName(currentOutput);
+    expect(before).not.toBe(after);
+    const fixture = await serveGenerations(false, previousOutput);
+    const context = await browser.newContext();
+    try {
+      const first = await context.newPage();
+      await first.goto(fixture.origin + "/drills/session/?categories=arithmetic&tags=addition&count=1&feedbackMode=instant");
+      await first.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+      await first.getByLabel("Answer", { exact: true }).fill("-99");
+      await first.getByRole("button", { name: "Submit", exact: true }).click();
+      await first.getByRole("button", { name: "View summary", exact: true }).click();
+      await expect.poll(() => responseCount(first)).toBe(1);
+      const second = await context.newPage();
+      const errors: string[] = [];
+      const navigate = async (page: Page) => {
+        page.on("pageerror", error => errors.push(error.message));
+        await page.goto(fixture.origin);
+        const nav = page.getByTestId("primary-navigation");
+        for (const [link, heading] of [
+          ["Market Sizing", "Guided Market Sizing"], ["Drills", "Drill Selection"], ["Market Sizing", "Guided Market Sizing"]
+        ]) {
+          await nav.getByRole("link", { name: link, exact: true }).click();
+          await expect(page.getByRole("heading", { name: heading, exact: true })).toBeVisible();
+        }
+        expect(errors).toEqual([]);
+        expect(await responseCount(page)).toBe(1);
+      };
+      await second.goto(fixture.origin);
+      expect(await second.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
+      fixture.upgrade();
+      const workerPromise = context.waitForEvent("serviceworker");
+      await second.evaluate(async () => (await navigator.serviceWorker.getRegistration("/"))!.update());
+      const worker = await workerPromise;
+      await expect.poll(() => second.evaluate(async () =>
+        (await navigator.serviceWorker.getRegistration("/"))?.waiting?.state), { timeout: 15_000 }).toBe("installed");
+      expect(await second.evaluate(() => caches.keys())).toEqual(expect.arrayContaining([before, after]));
+      await navigate(second);
+      await first.close();
+      await second.close();
+      await expect.poll(() => worker.evaluate(() => caches.keys()), { timeout: 15_000 }).toEqual([after]);
+      await context.setOffline(true);
+      await navigate(await context.newPage());
+    } finally {
+      await context.close();
+      await fixture.close();
+    }
+  });
+}
+
+async function serveGenerations(failInstall: boolean, previousRoot?: string) {
+  const output = path.resolve(process.env.OPEN_PREP_UPGRADE_OUTPUT ?? "out");
   let generation = 1;
   let failures = 0;
-  const worker = await readFile(path.join(root, "sw.js"), "utf8");
+  const worker = await readFile(path.join(output, "sw.js"), "utf8");
   const failedAsset = worker.match(/"(\/_next\/static\/[^"\n]+\.js)"/)?.[1];
   if (failedAsset === undefined) throw new Error("Build the complete service-worker dependency inventory before this test.");
   const server = createServer(async (request, response) => {
@@ -165,17 +225,18 @@ async function serveGenerations(failInstall: boolean) {
         response.writeHead(503).end("Simulated missing release dependency");
         return;
       }
+      const root = previousRoot && generation === 1 ? path.resolve(previousRoot) : output;
       const mapped = pathname.replace(/\/__next\.([^/.]+)\.([^/]+)\.txt$/, (_, route: string, segments: string) =>
         `/__next.${route}/${segments.replaceAll(".", "/")}.txt`);
       let file = path.resolve(root, `.${mapped}`);
       if (file !== root && !file.startsWith(`${root}${path.sep}`)) throw new Error("Invalid fixture path");
       if ((await stat(file)).isDirectory()) file = path.join(file, "index.html");
       let contents = await readFile(file);
-      if (generation === 1 && pathname === "/question-pack-starter.mathdrill.json") {
+      if (!previousRoot && generation === 1 && pathname === "/question-pack-starter.mathdrill.json") {
         contents = Buffer.from(JSON.stringify({ previous: true }));
       }
       const extension = path.extname(file);
-      if ([".html", ".js", ".css", ".txt"].includes(extension)) {
+      if (!previousRoot && [".html", ".js", ".css", ".txt"].includes(extension)) {
         let text = contents.toString();
         if (pathname === "/sw.js") text = text.replace(/^const CACHE_VERSION = "[^"]+";/m,
           `const CACHE_VERSION = "math-drill-offline-upgrade-v${generation}";`);
