@@ -9,11 +9,13 @@ import { appDatabaseName, appStoreNames, type AppStoreName, type StoredDrillSess
 for (const choice of ["view", "fork"] as const) test(`two tabs retain conflicting answers and explicitly ${choice} the saved attempt`, { tag: "@browser-smoke" }, async ({ context, page }) => {
   const path = "/drills/session?categories=arithmetic&tags=addition&count=1&feedbackMode=end_of_session&seed=two-tab-recovery";
   await page.goto(path);
-  await expect(page.getByLabel("Answer", { exact: true })).toBeVisible();
+  // The input is visible before schema setup. An unversioned test read at
+  // that point can create an empty database and block the app's upgrade.
+  await expect(page.getByLabel("Answer", { exact: true })).toBeEnabled();
   await expect.poll(async () => (await readStore<StoredDrillSession>(page, "drill_sessions")).length).toBe(1);
   const winner = await context.newPage();
   await winner.goto(path);
-  await expect(winner.getByLabel("Answer", { exact: true })).toBeVisible();
+  await expect(winner.getByLabel("Answer", { exact: true })).toBeEnabled();
   await winner.getByLabel("Answer", { exact: true }).fill("111");
   await winner.getByRole("button", { name: "Submit", exact: true }).click();
   await expect(winner.getByText("Session saved on this device.", { exact: true })).toBeVisible();
@@ -112,6 +114,11 @@ async function readStore<T = unknown>(page: Page, storeName: AppStoreName): Prom
     request.onerror = () => reject(request.error);
     request.onsuccess = () => {
       const database = request.result;
+      if (!database.objectStoreNames.contains(storeName)) {
+        database.close();
+        reject(new Error(`Store ${storeName} is unavailable at schema version ${database.version}.`));
+        return;
+      }
       const transaction = database.transaction(storeName, "readonly");
       const records = transaction.objectStore(storeName).getAll();
       transaction.oncomplete = () => { database.close(); resolve(records.result as T[]); };
