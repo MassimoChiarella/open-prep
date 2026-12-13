@@ -9,6 +9,46 @@ import { scoreResponse } from "@/features/scoring/scoringEngine";
 import { createSeededRandom } from "@/lib/random/seededRandom";
 
 describe("Interview Math independent calculation and unit credit", () => {
+  it("does not rescale calculations for a wrongly typed or selected percentage", () => {
+    const question = monetaryQuestion();
+    const options = { question, equationOptionId: "equation-correct", interpretationOptionId: "interpretation-correct" };
+    for (const selectedUnit of ["percentage", "m"] as const) {
+      const suffix = selectedUnit === "percentage" ? "" : "%";
+      const score = (factor: number) => evaluateInterviewMath({
+        ...options, selectedUnit, rawInput: `${question.answer.value * factor}${suffix}`
+      }).interviewMath.score;
+      expect(score(1)).toMatchObject({ calculationAccuracy: 30, unitsMagnitude: 0, total: 85 });
+      expect(score(100)).toMatchObject({ calculationAccuracy: 0, unitsMagnitude: 0, total: 55 });
+    }
+  });
+
+  it.each(["", "K"])("credits the same calculation with a selected wrong scale or typed suffix '%s'", (suffix) => {
+    const question = monetaryQuestion();
+    const score = (factor: number) => evaluateInterviewMath({
+      question, equationOptionId: "equation-correct", interpretationOptionId: "interpretation-correct",
+      selectedUnit: "k", rawInput: `${question.answer.value * factor}${suffix}`
+    }).interviewMath.score;
+    expect(score(1)).toMatchObject({ calculationAccuracy: 30, unitsMagnitude: 0, total: 85 });
+    expect(score(1_000)).toMatchObject({ calculationAccuracy: 0, unitsMagnitude: 0, total: 55 });
+  });
+
+  it("gives zero credit for a skip even when retry choices were still checked", () => {
+    const question = monetaryQuestion();
+    const created = createDrillSession({ seed: "skip-retry", settings: { questionCount: 1, feedbackMode: "retry_first" } });
+    const result = submitAnswer({
+      question,
+      session: { ...created.session, questionIds: [question.id], retryQuestionId: question.id },
+      selectedUnit: "m",
+      rawInput: "",
+      timeTakenSeconds: 10,
+      skipped: true,
+      interviewMath: { equationOptionId: "equation-correct", interpretationOptionId: "interpretation-correct" }
+    });
+    expect(result.response.interviewMath?.score.total).toBe(0);
+    expect(scoreResponse(result.response)).toBe(0);
+    expect(result.session.retryQuestionId).toBeUndefined();
+  });
+
   it.each(["typed", "selected", "omitted"] as const)("keeps calculation points with an accepted number and %s unit error", (kind) => {
     const question = monetaryQuestion();
     const rawInput = kind === "typed" ? `${question.answer.value} years` : String(question.answer.value);

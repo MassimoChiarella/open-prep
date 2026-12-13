@@ -209,13 +209,29 @@ describe("validateAnswer", () => {
 
   it("accepts canonical and legacy percent-value answers without changing magnitude", () => {
     const canonical: AnswerSpec = { value: 0.2, unit: "percentage" };
-    const legacy: AnswerSpec = { value: 20, unit: "none" };
+    const legacy: AnswerSpec = { value: 20, unit: "none", legacyWholePercent: true };
 
     expect(validateAnswer("20%", canonical)).toMatchObject({ isCorrect: true, normalizedUserValue: 0.2 });
     expect(validateAnswer("20", canonical, { selectedUnit: "percentage" })).toMatchObject({ isCorrect: true, normalizedUserValue: 0.2 });
     expect(validateAnswer("20%", legacy)).toMatchObject({ isCorrect: true, normalizedUserValue: 20 });
+    expect(validateAnswer("20", legacy, { selectedUnit: "percentage" })).toMatchObject({ isCorrect: true, normalizedUserValue: 20 });
+    expect(validateAnswer("2000%", legacy).isCorrect).toBe(false);
+    expect(validateAnswer("20%", legacy, { selectedUnit: "years" }).isCorrect).toBe(false);
     expect(validateAnswer("20", legacy)).toMatchObject({ isCorrect: true, normalizedUserValue: 20 });
     expect(validateAnswer("200%", canonical).isCorrect).toBe(false);
+  });
+
+  it("rejects percentage units on ordinary calculations without hiding numeric credit", () => {
+    for (const unit of ["none", undefined] as const) {
+      const answer = { value: 1365, unit };
+      expect(validateAnswer("1365", answer).isCorrect).toBe(true);
+      expect(validateAnswer("1365%", answer)).toMatchObject({
+        isCorrect: false, numericMatch: true, unitStatus: "incompatible", errorTypes: ["unit_error"]
+      });
+      expect(validateAnswer("136500%", answer, { acceptWithinTenPercent: true })).toMatchObject({
+        isCorrect: false, numericMatch: false, unitStatus: "incompatible"
+      });
+    }
   });
 
   it("keeps typed and selected scale semantics coherent", () => {

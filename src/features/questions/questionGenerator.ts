@@ -1,4 +1,5 @@
 import type { CaseStyleSpec, Difficulty, DrillSettings, ExplanationSpec, Question, QuestionTemplate } from "@/lib/domain";
+import { displayAnswerValue } from "@/lib/answerFormatting";
 import { evaluateFormulaExpression, FormulaDomainError } from "@/lib/math/formulaEvaluator";
 import { rangeStepCount } from "@/lib/math/steppedRange";
 import { createSeededRandom, type SeededRandom } from "@/lib/random/seededRandom";
@@ -77,7 +78,13 @@ export function generateQuestionFromTemplate(
 
   const variables = resolveTemplateVariables(template.variables, options.random);
   const answerValue = evaluateFormulaExpression(template.formula.expression, variables);
-  const renderValues = buildRenderValues(variables, answerValue, template.formula.outputVariable);
+  const tolerance = template.tolerance ?? {
+    type: "absolute" as const,
+    value: template.answerUnit === "percentage"
+      ? generatedPercentageAnswerDefaultTolerance
+      : generatedAnswerDefaultTolerance
+  };
+  const renderValues = buildRenderValues(variables, displayAnswerValue(answerValue, tolerance), template.formula.outputVariable);
   const caseStyle = renderCaseStyle(template.caseStyle, renderValues, options.random);
 
   return {
@@ -91,12 +98,7 @@ export function generateQuestionFromTemplate(
       value: answerValue,
       unit: template.answerUnit,
       ...(template.answerCurrency === undefined ? {} : { currency: template.answerCurrency }),
-      tolerance: template.tolerance ?? {
-        type: "absolute",
-        value: template.answerUnit === "percentage"
-          ? generatedPercentageAnswerDefaultTolerance
-          : generatedAnswerDefaultTolerance
-      },
+      tolerance,
       ...(template.roundingRule === undefined ? {} : { roundingRule: template.roundingRule })
     },
     explanation: renderExplanation(template, renderValues),

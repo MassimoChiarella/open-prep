@@ -8,6 +8,7 @@ import type {
   SessionScore,
   SkillCategory,
   SkillTag,
+  ToleranceSpec,
   UnitType
 } from "@/lib/domain";
 
@@ -18,6 +19,7 @@ export interface SessionSummaryInterviewMathResult extends InterviewMathResponse
 }
 
 export interface SessionSummaryQuestionResult {
+  answerTolerance?: ToleranceSpec;
   answerUnit?: UnitType;
   category?: SkillCategory;
   correctValue: number;
@@ -91,6 +93,7 @@ export function createSessionSummarySnapshot(
             };
 
       return {
+        answerTolerance: question.answer.tolerance,
         answerUnit: question.answer.unit,
         category: question.category,
         prompt: question.prompt,

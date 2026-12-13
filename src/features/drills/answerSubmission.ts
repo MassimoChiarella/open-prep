@@ -33,6 +33,7 @@ export function submitAnswer(input: SubmitAnswerInput): SubmitAnswerResult {
       ? undefined
       : evaluateInterviewMath({
           ...input.interviewMath,
+          ...(input.skipped ? { equationOptionId: undefined, interpretationOptionId: undefined } : {}),
           question: input.question,
           rawInput: input.rawInput,
           acceptWithinTenPercent: input.session.settings.acceptWithinTenPercent,
@@ -62,11 +63,12 @@ export function submitAnswer(input: SubmitAnswerInput): SubmitAnswerResult {
     submittedAt: input.submittedAt ?? new Date().toISOString()
   };
 
+  const { retryQuestionId: _usedRetry, ...recordedSession } = input.session;
   return {
     response,
     validation,
     session: {
-      ...input.session,
+      ...recordedSession,
       responses: [...input.session.responses, response]
     }
   };

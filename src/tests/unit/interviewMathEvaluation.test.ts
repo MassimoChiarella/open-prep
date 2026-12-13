@@ -81,6 +81,11 @@ describe("evaluateInterviewMath", () => {
         isCorrect: false, errorTypes: ["unit_error"]
       });
     }
+    const wrongUnit = evaluateInterviewMath({ ...correctInput, rawInput: "5%", selectedUnit: "none" });
+    expect(wrongUnit.validation).toMatchObject({ isCorrect: false, errorTypes: ["unit_error"] });
+    expect(wrongUnit.interviewMath.score).toMatchObject({ calculationAccuracy: 30, unitsMagnitude: 0, total: 85 });
+    const wrongCalculation = evaluateInterviewMath({ ...correctInput, rawInput: "500%", selectedUnit: "none" });
+    expect(wrongCalculation.interviewMath.score).toMatchObject({ calculationAccuracy: 0, unitsMagnitude: 0, total: 55 });
     const submitted = submitAnswer({
       session: created.session, question, rawInput: "5", selectedUnit: "none", timeTakenSeconds: 2,
       submittedAt: "2026-06-02T00:00:02.000Z", interviewMath: correctInput

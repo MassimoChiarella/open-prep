@@ -6,6 +6,21 @@ import { numberFormatter } from "@/lib/numberFormatter";
 import { validateAnswer } from "@/lib/validation/validateAnswer";
 
 describe("copyable answer formatting", () => {
+  it("removes arithmetic noise only when the displayed answer stays inside tolerance", () => {
+    const value = 57.5 * 1.365 * 0.835 - 57.5;
+    const tolerance = { type: "absolute" as const, value: 0.005 };
+    expect(formatAnswerValue(value, "percentage_points", "en", tolerance)).toBe("8.0370625 pp");
+    expect(formatAnswerValue(875 * 18.4, "none", "en", tolerance)).toBe("16,100");
+    expect(formatAnswerValue(value, "none", "en", { ...tolerance, value: 1e-18 })).toBe(String(value));
+    expect(formatAnswerValue(value, "none", "en", { ...tolerance, value: 0 })).toBe(String(value));
+    for (const locale of ["en", "de", "ar", "fr", "hi"]) {
+      for (const unit of ["percentage_points", "percentage", "none"] as const) {
+        const text = formatAnswerValue(value, unit, locale, tolerance);
+        expect(validateAnswer(text, { value, unit, tolerance }, { locale }).isCorrect).toBe(true);
+      }
+    }
+  });
+
   it("bounds reuse while respecting locale and formatting options", () => {
     const formatter = numberFormatter("de", { maximumFractionDigits: 2 });
     expect(numberFormatter("de", { maximumFractionDigits: 2 })).toBe(formatter);

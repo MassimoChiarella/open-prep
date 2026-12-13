@@ -3,6 +3,8 @@ import { parseAnswer, type ParsedAnswer } from "@/lib/parser/parseAnswer";
 
 export interface ValidateAnswerOptions {
   acceptWithinTenPercent?: boolean;
+  /** Interview Math awards numeric credit separately from units. */
+  separateUnitCredit?: boolean;
   locale?: string;
   selectedUnit?: UnitType;
   timedOut?: boolean;
@@ -55,18 +57,13 @@ export function validateAnswer(
     options.selectedUnit === "percentage" && parsedAnswer.unitHint === undefined && parsedAnswer.scaleHint === undefined
       ? parsedAnswer.value : undefined
   );
-  const candidates = normalizedValueCandidates(parsedAnswer, answer.unit, percentageValue);
-  const matchingValue = candidates.find((value) =>
+  const normalizedUserValue = normalizeValue(parsedAnswer, answer.unit, percentageValue, options.separateUnitCredit);
+  const numericMatch =
     (answer.unit === "percentage" && percentageValue !== undefined
       ? matchesPercentage(percentageValue, answer)
-      : isWithinTolerance(value, answer.value, answer.tolerance)) ||
-    (options.acceptWithinTenPercent === true && isWithinPercentageTolerance(value, answer.value, 0.1))
-  );
-  const normalizedUserValue = matchingValue ?? candidates[0];
-  const numericMatch = matchingValue !== undefined;
-  const legacyPercentageMatch =
-    (answer.unit ?? "none") === "none" && parsedAnswer.isPercentageInput && numericMatch;
-  const unitStatus = getUnitStatus(answer, parsedAnswer, options.selectedUnit, legacyPercentageMatch);
+      : isWithinTolerance(normalizedUserValue, answer.value, answer.tolerance)) ||
+    (options.acceptWithinTenPercent === true && isWithinPercentageTolerance(normalizedUserValue, answer.value, 0.1));
+  const unitStatus = getUnitStatus(answer, parsedAnswer, options.selectedUnit);
   const unitError = unitStatus === "incompatible";
   const isCorrect = numericMatch && !unitError;
 
@@ -81,21 +78,23 @@ export function validateAnswer(
   };
 }
 
-function normalizedValueCandidates(
+function normalizeValue(
   parsedAnswer: ParsedAnswer,
   expectedUnit: UnitType | undefined,
-  percentageValue: number | undefined
-): number[] {
+  percentageValue: number | undefined,
+  separateUnitCredit = false
+): number {
+  // A wrong percentage unit cannot multiply or divide an independently graded calculation.
+  if (percentageValue !== undefined && expectedUnit !== "percentage" &&
+      (separateUnitCredit || (expectedUnit ?? "none") === "none")) return percentageValue;
   let value = percentageValue === undefined ? parsedAnswer.value as number : percentageValue / 100;
   if (isScaleUnit(expectedUnit) && parsedAnswer.scaleHint !== undefined) {
-    value /= scaleMultiplier(expectedUnit);
+    // A typed scale applies the parser's multiplier. Strip that same multiplier
+    // when the scale earns its own points, just like a separate unit selector.
+    value /= scaleMultiplier(separateUnitCredit ? parsedAnswer.scaleHint : expectedUnit);
   }
 
-  const candidates = [value];
-  if ((expectedUnit ?? "none") === "none" && parsedAnswer.percentageValue !== undefined) {
-    candidates.push(parsedAnswer.percentageValue);
-  }
-  return Array.from(new Set(candidates));
+  return value;
 }
 
 // Compare in the entered unit. Dividing a large whole percentage by 100
@@ -162,8 +161,7 @@ function comparisonSlack(left: number, right: number): number {
 function getUnitStatus(
   answer: AnswerSpec,
   parsedAnswer: ParsedAnswer,
-  selectedUnit: UnitType | undefined,
-  legacyPercentageMatch: boolean
+  selectedUnit: UnitType | undefined
 ): UnitValidationStatus {
   const expected = answer.unit ?? "none";
   const selected = selectedUnit === "none" ? undefined : selectedUnit;
@@ -187,7 +185,9 @@ function getUnitStatus(
   }
 
   if (selectedScale !== undefined) return "incompatible";
-  if (legacyPercentageMatch) return "compatible";
+  if (expected === "none" && answer.legacyWholePercent === true && typedScale === undefined &&
+      ((typedUnit === "percentage" && (selected === undefined || selected === "percentage")) ||
+        (typedUnit === undefined && selected === "percentage"))) return "compatible";
   if (typedUnit !== undefined && typedUnit !== expected) return "incompatible";
   if (selected !== undefined && selected !== expected) return "incompatible";
   if (typedUnit === expected || selected === expected) return "compatible";

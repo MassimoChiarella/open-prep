@@ -45,6 +45,7 @@ export function evaluateInterviewMath(input: EvaluateInterviewMathInput): Interv
 
   const numericValidation = validateAnswer(input.rawInput, input.question.answer, {
     acceptWithinTenPercent: input.acceptWithinTenPercent,
+    separateUnitCredit: true,
     locale: input.locale,
     selectedUnit: input.selectedUnit,
     timedOut: input.timedOut

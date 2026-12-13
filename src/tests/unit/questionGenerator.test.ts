@@ -12,6 +12,20 @@ import { createSeededRandom } from "@/lib/random/seededRandom";
 import { validateAnswer } from "@/lib/validation/validateAnswer";
 
 describe("question generation", () => {
+  it("uses a copyable result in explanations while keeping the exact computed answer for scoring", () => {
+    const template = starterQuestionTemplates.find((item) => item.id === "percentage_points_expert_001")!;
+    const question = generateQuestionFromTemplate({
+      ...template,
+      variables: {
+        oldRate: { type: "percentage", values: [57.5] },
+        increase: { type: "percentage", values: [36.5] },
+        decrease: { type: "percentage", values: [16.5] }
+      }
+    }, { difficulty: "expert", random: createSeededRandom("clean-explanation") });
+    expect(question.answer.value).toBe(57.5 * 1.365 * 0.835 - 57.5);
+    expect(question.explanation.steps[1]).toContain("= 8.0370625 percentage points.");
+  });
+
   it("recovers from a zero margin on the first draw of a drill or similar question", () => {
     const template: QuestionTemplate = {
       ...starterQuestionTemplates[0], id: "question-pack:example-generated-retail:retail_revenue_generated_001",

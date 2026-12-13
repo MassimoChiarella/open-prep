@@ -105,6 +105,8 @@ export interface ToleranceSpec {
 export interface AnswerSpec {
   value: number;
   unit?: UnitType;
+  /** Explicit compatibility for older unitless keys storing 20 for 20%. */
+  legacyWholePercent?: true;
   currency?: boolean;
   tolerance?: ToleranceSpec;
   errorChecks?: AnswerErrorChecks;
@@ -262,6 +264,8 @@ export interface SessionScore {
 
 export interface DrillSession {
   id: string;
+  /** The active question's single unrecorded retry has already been offered. */
+  retryQuestionId?: string;
   startedAt: string;
   endedAt?: string;
   settings: DrillSettings;

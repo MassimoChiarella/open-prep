@@ -1,15 +1,23 @@
-import type { UnitType } from "@/lib/domain";
+import type { ToleranceSpec, UnitType } from "@/lib/domain";
 import { numberFormatter } from "@/lib/numberFormatter";
 
+/** Only shorten a fractional display when the authored tolerance permits that exact candidate. */
+export function displayAnswerValue(value: number, tolerance?: ToleranceSpec): number {
+  if (Number.isInteger(value) || !tolerance || tolerance.type === "range" || !tolerance.value) return value;
+  const rounded = Number(value.toPrecision(12));
+  const allowed = tolerance.type === "absolute" ? tolerance.value : Math.abs(value) * tolerance.value;
+  return Math.abs(rounded - value) <= allowed ? rounded : value;
+}
+
 /** Keep displayed answers precise and copyable with the locale-aware numeric parser. */
-export function formatAnswerValue(value: number, unit: UnitType = "none", locale = "en-US"): string {
+export function formatAnswerValue(value: number, unit: UnitType = "none", locale = "en-US", tolerance?: ToleranceSpec): string {
   const format = numberFormatter(locale, {
     maximumSignificantDigits: 21,
     ...(unit === "currency"
       ? { style: "currency", currency: "USD", currencyDisplay: "narrowSymbol", minimumFractionDigits: 0 }
       : unit === "percentage" ? { style: "percent" } : {})
   });
-  const numeric = format.formatToParts(value)
+  const numeric = format.formatToParts(displayAnswerValue(value, tolerance))
     .map((part) => part.type === "currency" ? "$" : part.value.replace(/[\u061c\u200e\u200f]/gu, ""))
     .join("");
   if (unit === "none" || unit === "currency" || unit === "percentage") return numeric;
