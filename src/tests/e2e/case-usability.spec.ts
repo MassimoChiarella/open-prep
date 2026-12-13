@@ -64,7 +64,7 @@ test("@release-check Fit focuses mobile controls and rehearsal preserves the ori
   await button(page, "Save Story").click();
   const edit = button(page, "Edit");
   await edit.click();
-  const title = page.getByLabel("Story title");
+  const title = page.getByRole("textbox", { name: "Story title", exact: true });
   await expect(title).toBeFocused();
   await expect(title).toBeInViewport();
   await button(page, "Cancel").click();

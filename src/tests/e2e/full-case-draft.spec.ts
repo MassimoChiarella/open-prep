@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@/tests/e2e/helpers/releaseBrowser";
 
 import type { PracticeRecord } from "../../features/case-practice/practiceTypes";
 import { appDatabaseName, appDatabaseVersion } from "../../lib/storage/appStorageTypes";
@@ -83,8 +83,8 @@ test("@browser-smoke full-case resume reads newer work and stale tabs cannot ove
   await expect(page.getByPlaceholder(questionPlaceholder).first()).toHaveValue("Still local after the draft was deleted.");
 });
 
-test("a private full-case draft opts in, resumes its stage, and is discarded", { tag: "@browser-smoke" }, async ({ page }) => {
-  await page.goto("/case-practice/simulation");
+test("@release-check a private full-case draft excludes time away and requires consent before discard", { tag: "@browser-smoke" }, async ({ page }) => {
+  await page.goto("/case-practice/simulation/");
   const optIn = page.getByRole("checkbox", { name: "Save a private draft on this device so I can resume this case." });
   await expect(optIn).toBeEnabled();
   const questions = page.getByPlaceholder("Type a question you would ask the interviewer");
@@ -105,12 +105,19 @@ test("a private full-case draft opts in, resumes its stage, and is discarded", {
     expect.objectContaining({ stage: 1 })
   ]);
 
+  await page.clock.setFixedTime(new Date(Date.now() + 2 * 86_400_000));
   await page.reload();
   await page.getByRole("button", { name: "Resume draft" }).click();
   await expect(page.locator("#structure-stage-heading")).toBeVisible();
   await expect(optIn).toBeChecked();
   await page.getByRole("button", { name: "Previous Stage" }).click();
   await expect(questions.first()).toHaveValue(firstQuestion);
+  await expect.poll(async () => (await readPracticeRecords(page)).find((record) => record.kind === "full_case_draft")?.stage).toBe(0);
+  await expect(page.getByText("Private draft saved on this device.")).toBeVisible();
+  const resumed = (await readPracticeRecords(page)).find((record) => record.kind === "full_case_draft");
+  if (!resumed) throw new Error("The resumed case draft was not saved.");
+  expect(resumed.activeMilliseconds).toBeLessThan(3_600_000);
+  expect(Date.parse(resumed.updatedAt) - Date.parse(resumed.startedAt)).toBeGreaterThan(86_400_000);
 
   await page.reload();
   const discard = page.getByRole("button", { name: "Discard draft" });
