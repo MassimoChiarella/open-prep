@@ -60,6 +60,14 @@ describe("question-pack pool preference", () => {
     }))).toEqual({ mode: "selected_only", selectedPackIds: [] });
   });
 
+  it.each([true, false])("switches to built-ins on removal of the last selection only with consent (%s)", (useBuiltIns) => {
+    const storage = new MemoryPreferenceStorage();
+    writeQuestionPackPoolPreference({ mode: "selected_only", selectedPackIds: ["pack-a"] }, storage);
+    expect(removeQuestionPackFromPoolPreference("pack-a", storage, useBuiltIns)).toEqual({
+      mode: useBuiltIns ? "built_in_only" : "selected_only", selectedPackIds: []
+    });
+  });
+
   it("reads, writes, and removes a selected pack with canonical JSON", () => {
     const storage = new MemoryPreferenceStorage();
 

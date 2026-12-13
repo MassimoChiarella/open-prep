@@ -86,7 +86,7 @@ describe("QuestionPackPoolDrillSession", () => {
     );
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Selected packs only is active");
-    expect(screen.getByRole("link", { name: "Question Packs" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Question Pool Settings" })).toHaveAttribute(
       "href",
       "/settings#question-pool-settings"
     );

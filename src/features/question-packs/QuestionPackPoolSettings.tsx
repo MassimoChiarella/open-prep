@@ -15,7 +15,7 @@ import { createIndexedDbAppStorage } from "@/lib/storage/indexedDbAppStorage";
 import { compareAbsoluteTimestamps } from "@/lib/storage/storedTimestamps";
 
 type LoadStatus = "error" | "loading" | "ready";
-type SaveStatus = "error" | "idle" | "saved" | "saving";
+type SaveStatus = "changed" | "error" | "idle" | "saved" | "saving";
 type PreferenceStorage = Pick<Storage, "getItem" | "setItem">;
 
 const modeOptions: Array<{
@@ -39,6 +39,10 @@ const modeOptions: Array<{
     value: "selected_only"
   }
 ];
+
+function sortInstalledPacks(packs: QuestionPackRecord[]) {
+  return packs.sort((left, right) => compareAbsoluteTimestamps(right.importedAt, left.importedAt) || left.id.localeCompare(right.id));
+}
 
 export function QuestionPackPoolSettings({
   preferenceStorage,
@@ -64,11 +68,7 @@ export function QuestionPackPoolSettings({
       void storage.getAll("question_packs")
         .then((installedPacks) => {
           if (!cancelled) {
-            setPacks(
-              installedPacks.sort(
-                (left, right) => compareAbsoluteTimestamps(right.importedAt, left.importedAt) || left.id.localeCompare(right.id)
-              )
-            );
+            setPacks(sortInstalledPacks(installedPacks));
             setLoadStatus("ready");
           }
         })
@@ -93,6 +93,8 @@ export function QuestionPackPoolSettings({
   const selectedInstalledCount = packs.filter(({ id }) => selectedIds.has(id)).length;
   const unavailableCount = preference.selectedPackIds.filter((id) => !installedIds.has(id)).length;
   const selectedOnlyBlocked = preference.mode === "selected_only" && selectedInstalledCount === 0;
+  const saveBlocked = selectedOnlyBlocked || saveStatus === "saving" ||
+    (preference.selectedPackIds.length > 0 && loadStatus === "loading");
 
   function updateMode(mode: QuestionPackPoolMode) {
     setPreference((current) => ({ ...current, mode }));
@@ -109,22 +111,35 @@ export function QuestionPackPoolSettings({
     setSaveStatus("idle");
   }
 
-  function handleSave() {
-    if (selectedOnlyBlocked) return;
+  async function handleSave() {
+    if (saveBlocked) return;
     setSaveStatus("saving");
-
+    let storage: AppStorage | undefined;
     try {
-      const savedPreference = loadStatus === "ready"
-        ? {
-            ...preference,
-            selectedPackIds: preference.selectedPackIds.filter((id) => installedIds.has(id))
-          }
-        : preference;
+      // An open Settings tab can outlive a pack installation. Only accept the reviewed selection.
+      const selectedPackIds = preference.selectedPackIds.filter((id) => installedIds.has(id));
+      if (selectedPackIds.length > 0) {
+        storage = storageFactory();
+        const latest = await storage.getAll("question_packs");
+        const byId = new Map(latest.map((pack) => [pack.id, pack]));
+        if (packs.some((pack) => {
+          if (!selectedIds.has(pack.id)) return false;
+          const current = byId.get(pack.id);
+          return current?.importedAt !== pack.importedAt || current.packVersion !== pack.packVersion;
+        })) {
+          setPacks(sortInstalledPacks(latest));
+          setSaveStatus("changed");
+          return;
+        }
+      }
+      const savedPreference = { ...preference, selectedPackIds };
       writeQuestionPackPoolPreference(savedPreference, preferenceStorage);
       setPreference(readQuestionPackPoolPreference(preferenceStorage));
       setSaveStatus("saved");
     } catch {
       setSaveStatus("error");
+    } finally {
+      storage?.close();
     }
   }
 
@@ -137,7 +152,7 @@ export function QuestionPackPoolSettings({
         </p>
       </div>
 
-      <fieldset className="grid gap-2">
+      <fieldset className="grid gap-2" disabled={saveStatus === "saving"}>
         <legend className="text-sm font-semibold text-ink">{t("Content source")}</legend>
         {modeOptions.map((option) => (
           <label
@@ -186,6 +201,7 @@ export function QuestionPackPoolSettings({
               >
                 <input
                   checked={selectedIds.has(pack.id)}
+                  disabled={saveStatus === "saving"}
                   className="mt-1 h-4 w-4 accent-coral"
                   onChange={() => togglePack(pack.id)}
                   type="checkbox"
@@ -217,13 +233,16 @@ export function QuestionPackPoolSettings({
 
       <button
         className="inline-flex min-h-11 w-fit items-center justify-center rounded-md bg-teal px-4 text-sm font-semibold text-white transition hover:bg-ink disabled:cursor-not-allowed disabled:bg-ink/30"
-        disabled={saveStatus === "saving" || selectedOnlyBlocked}
-        onClick={handleSave}
+        disabled={saveBlocked}
+        onClick={() => void handleSave()}
         type="button"
       >
         {t(saveStatus === "saving" ? "Saving..." : "Save Question Pool")}
       </button>
 
+      {saveStatus === "changed" ? (
+        <LocalSaveNotice detail={t("Installed packs changed. Review your selection and save again.")} label={t("Question pool")} tone="error" />
+      ) : null}
       {saveStatus === "saved" ? (
         <LocalSaveNotice detail={t("Question pool saved on this device.")} label={t("Question pool")} />
       ) : null}

@@ -93,12 +93,17 @@ export function writeQuestionPackPoolPreference(
 
 export function removeQuestionPackFromPoolPreference(
   packId: string,
-  storage?: PreferenceWriter
+  storage?: PreferenceWriter,
+  useBuiltInsIfEmpty = false
 ): QuestionPackPoolPreference {
   const preference = readQuestionPackPoolPreference(storage);
-  const nextPreference = {
-    ...preference,
-    selectedPackIds: preference.selectedPackIds.filter((selectedPackId) => selectedPackId !== packId)
+  if (!preference.selectedPackIds.includes(packId)) return preference;
+  const selectedPackIds = preference.selectedPackIds.filter((selectedPackId) => selectedPackId !== packId);
+  const nextPreference: QuestionPackPoolPreference = {
+    mode: useBuiltInsIfEmpty && preference.mode === "selected_only" && selectedPackIds.length === 0
+      ? "built_in_only"
+      : preference.mode,
+    selectedPackIds
   };
 
   writeQuestionPackPoolPreference(nextPreference, storage);

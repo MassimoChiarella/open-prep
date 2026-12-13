@@ -49,6 +49,26 @@ describe("QuestionPackPoolSettings", () => {
     );
   });
 
+  it("rejects a pack removed after the list opened and lets the user choose built-ins", async () => {
+    const storage = new MemoryAppStorage();
+    const preferences = new MemoryPreferenceStorage();
+    await storage.put("question_packs", questionPack("pack-a", "Pack A"));
+    render(<QuestionPackPoolSettings preferenceStorage={preferences} storageFactory={() => storage} />);
+    fireEvent.click(screen.getByRole("radio", { name: /Selected packs only/ }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: /Pack A/ }));
+    await storage.delete("question_packs", "pack-a");
+    const save = screen.getByRole("button", { name: "Save Question Pool" });
+    fireEvent.click(save);
+    expect(await screen.findByText(/Installed packs changed/)).toBeVisible();
+    expect(save).toBeDisabled();
+    expect(preferences.getItem(questionPackPoolPreferenceStorageKey)).toBeNull();
+    fireEvent.click(screen.getByRole("radio", { name: /Built-in content only/ }));
+    fireEvent.click(save);
+    expect(preferences.getItem(questionPackPoolPreferenceStorageKey)).toBe(
+      serializeQuestionPackPoolPreference({ mode: "built_in_only", selectedPackIds: [] })
+    );
+  });
+
   it("removes unavailable IDs on save and requires an installed selection for exclusive mode", async () => {
     const storage = new MemoryAppStorage();
     await storage.put("question_packs", questionPack("pack-a", "Pack A"));

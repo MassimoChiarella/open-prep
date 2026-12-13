@@ -27,7 +27,7 @@ import {
   serializeQuestionPack,
   validateQuestionPackPayload
 } from "@/features/question-packs/questionPack";
-import { removeQuestionPackFromPoolPreference } from "@/features/question-packs/questionPackPoolPreference";
+import { readQuestionPackPoolPreference, removeQuestionPackFromPoolPreference } from "@/features/question-packs/questionPackPoolPreference";
 import type { AnswerSpec, Difficulty, ExplanationSpec, QuestionTemplate, UnitType } from "@/lib/domain";
 import { formatLabel, formatNumber } from "@/lib/format";
 import { createIndexedDbAppStorage } from "@/lib/storage/indexedDbAppStorage";
@@ -73,6 +73,8 @@ export function QuestionPackManager({
 } = {}) {
   const { formatNumber: formatLocaleNumber, t } = useI18n();
   const [deleteTarget, setDeleteTarget] = useState<QuestionPackRecord>();
+  const [removingLastSelection, setRemovingLastSelection] = useState(false);
+  const [needsPoolSelection, setNeedsPoolSelection] = useState(false);
   const [deleteError, setDeleteError] = useState<string>();
   const [deleteSavingId, setDeleteSavingId] = useState<string>();
   const [errors, setErrors] = useState<string[]>([]);
@@ -90,6 +92,7 @@ export function QuestionPackManager({
   const deleteInFlight = useRef(false);
   const fileReadRequest = useRef(0);
   const previewOwner = useRef<DraftOwner>();
+  const previewHeading = useRef<HTMLHeadingElement>(null);
   const showCreate = view === "all" || view === "create";
   const showImport = view === "all" || view === "import";
   const showInstalled = view === "all" || view === "installed";
@@ -182,6 +185,13 @@ export function QuestionPackManager({
       storage?.close();
     };
   }, [storageFactory]);
+
+  useEffect(() => {
+    if (!previewOwner.current) return;
+    const heading = pendingPack ? previewHeading.current : document.getElementById("question-pack-errors-heading");
+    heading?.focus();
+    heading?.scrollIntoView?.({ block: "start" });
+  }, [pendingPack, errors]);
 
   useEffect(() => {
     if (pendingPack === undefined) return;
@@ -316,9 +326,25 @@ export function QuestionPackManager({
     }
   }
 
-  async function handleDelete() {
+  function isLastSelection(packId: string) {
+    const pool = readQuestionPackPoolPreference();
+    return pool.mode === "selected_only" && pool.selectedPackIds.length === 1 && pool.selectedPackIds[0] === packId;
+  }
+
+  function requestDelete(pack: QuestionPackRecord) {
+    setRemovingLastSelection(isLastSelection(pack.id));
+    setDeleteError(undefined);
+    setDeleteTarget(pack);
+  }
+
+  async function handleDelete(useBuiltInsIfEmpty = false) {
     if (deleteInFlight.current || deleteTarget === undefined) return;
     const packId = deleteTarget.id;
+    // A different tab may have changed the selection while the confirmation was open.
+    if (!useBuiltInsIfEmpty && isLastSelection(packId)) {
+      setRemovingLastSelection(true);
+      return;
+    }
     deleteInFlight.current = true;
     setDeleteSavingId(packId);
     let storage: AppStorage | undefined;
@@ -327,9 +353,13 @@ export function QuestionPackManager({
       storage = storageFactory();
       const count = await deleteQuestionPack(storage, packId, deleteTarget);
       try {
-        removeQuestionPackFromPoolPreference(packId);
+        const pool = useBuiltInsIfEmpty
+          ? removeQuestionPackFromPoolPreference(packId, undefined, true)
+          : removeQuestionPackFromPoolPreference(packId);
+        setNeedsPoolSelection(pool?.mode === "selected_only" && (pool.selectedPackIds.length === 0 || count === 0));
       } catch {
-        // The pack is already deleted; runtime filtering handles a stale local preference.
+        // Deletion succeeded, but the saved selection may still refer to the missing pack.
+        setNeedsPoolSelection(removingLastSelection);
       }
       setPacks((current) => current.filter((pack) => pack.id !== packId));
       setInstalledCount(count);
@@ -433,9 +463,9 @@ export function QuestionPackManager({
       {showPreview && pendingPack !== undefined && pendingPresentation !== undefined && pendingReview !== undefined ? (
         <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 border border-teal/30 border-t-2 border-t-teal bg-mint/50 p-4" data-testid="question-pack-preview">
           <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1">
-            <p className="min-w-0 text-sm font-semibold text-ink [overflow-wrap:anywhere]">
+            <h3 className="min-w-0 scroll-mt-4 text-sm font-semibold text-ink [overflow-wrap:anywhere]" ref={previewHeading} tabIndex={-1}>
               {t(replacing ? "Replace installed pack" : "Ready to install")}: {pendingPack.title}
-            </p>
+            </h3>
             <p className="text-sm leading-6 text-ink/65">
               {t("Version {version} · {summary}", {
                 summary: pendingPresentation.itemSummary,
@@ -578,13 +608,20 @@ export function QuestionPackManager({
             />
           ) : null}
           {deleteError === undefined ? null : <LocalSaveNotice detail={deleteError} label={t("Question packs")} tone="error" />}
+          {needsPoolSelection ? (
+            <p className="text-sm leading-6 text-ink" role="alert">
+              {t("Select another pack or switch to built-in content to keep practicing.")}{" "}
+              <Link className="font-semibold text-teal underline" href="/settings#question-pool-settings">{t("Question Pool Settings")}</Link>
+            </p>
+          ) : null}
           {packs.map((pack) => (
             <QuestionPackCard
               deleting={deleteTarget === pack}
               key={pack.id}
               onCancelDelete={() => setDeleteTarget(undefined)}
-              onConfirmDelete={() => void handleDelete()}
-              onRequestDelete={() => { setDeleteError(undefined); setDeleteTarget(pack); }}
+              onConfirmDelete={(useBuiltIns) => void handleDelete(useBuiltIns)}
+              onRequestDelete={() => requestDelete(pack)}
+              removingLastSelection={removingLastSelection}
               pack={pack}
               savingDelete={deleteSavingId === pack.id}
             />
@@ -622,13 +659,15 @@ function QuestionPackCard({
   onConfirmDelete,
   onRequestDelete,
   pack,
+  removingLastSelection,
   savingDelete
 }: {
   deleting: boolean;
   onCancelDelete: () => void;
-  onConfirmDelete: () => void;
+  onConfirmDelete: (useBuiltIns: boolean) => void;
   onRequestDelete: () => void;
   pack: QuestionPackRecord;
+  removingLastSelection: boolean;
   savingDelete: boolean;
 }) {
   const { formatNumber: formatLocaleNumber, t } = useI18n();
@@ -697,13 +736,21 @@ function QuestionPackCard({
             {deleting ? (
               <div className="flex flex-wrap items-center gap-2 border-s-2 border-coral bg-coral/10 p-3">
                 <p className="w-full text-sm text-ink">{t("Remove this local pack? Completed session history will remain.")}</p>
+                {removingLastSelection ? (
+                  <>
+                    <p className="w-full text-sm text-ink">{t("This is your last selected pack. Removing it will leave your question pool empty.")}</p>
+                    <Link className="text-sm font-semibold text-teal underline" href="/settings#question-pool-settings">
+                      {t("Question Pool Settings")}
+                    </Link>
+                  </>
+                ) : null}
                 <button
                   className={buttonClass("danger")}
                   disabled={savingDelete}
-                  onClick={onConfirmDelete}
+                  onClick={() => onConfirmDelete(removingLastSelection)}
                   type="button"
                 >
-                  {t(savingDelete ? "Removing..." : "Remove Pack")}
+                  {t(savingDelete ? "Removing..." : removingLastSelection ? "Remove and use built-in content" : "Remove Pack")}
                 </button>
                 <button
                   className={buttonClass("secondary")}
@@ -775,7 +822,7 @@ function QuestionPackImportNotice({
         className="grid gap-2 border border-coral/30 border-s-2 border-s-coral bg-coral/10 px-3 py-3"
         role="alert"
       >
-        <p className="text-sm font-semibold text-ink" id="question-pack-errors-heading">
+        <p className="scroll-mt-4 text-sm font-semibold text-ink" id="question-pack-errors-heading" tabIndex={-1}>
           {t("Fix {count} {problems} before importing", { count: formatLocaleNumber(errors.length), problems: t(errors.length === 1 ? "problem" : "problems") })}
         </p>
         <ol className="grid gap-1 pl-5 text-sm leading-6 text-ink/75">

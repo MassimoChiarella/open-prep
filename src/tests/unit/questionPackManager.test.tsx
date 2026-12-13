@@ -10,6 +10,7 @@ import { fitPracticePrompts } from "@/data/casePractice/fitPrompts";
 import { fullCaseSimulations } from "@/data/casePractice/fullCaseSimulations";
 import { structuringPrompts } from "@/data/casePractice/structuringPrompts";
 import { synthesisPrompts } from "@/data/casePractice/synthesisPrompts";
+import { questionPackPoolPreferenceStorageKey, writeQuestionPackPoolPreference } from "@/features/question-packs/questionPackPoolPreference";
 import { QuestionPackManager } from "@/features/question-packs/QuestionPackManager";
 import { questionPackMaxFileBytes, validateQuestionPackPayload } from "@/features/question-packs/questionPack";
 import { MemoryAppStorage } from "@/tests/unit/memoryAppStorage";
@@ -241,6 +242,30 @@ describe("QuestionPackManager", () => {
     expect(screen.getByText("No question packs installed.")).toBeInTheDocument();
   });
 
+  it("requires a new choice if another tab makes the pending removal the last selected pack", async () => {
+    const storage = new MemoryAppStorage();
+    const validation = validateQuestionPackPayload(validPackPayload(), "2026-08-31T00:00:00.000Z");
+    if (validation.status !== "valid") throw new Error(validation.errors.join("\n"));
+    await storage.put("question_packs", validation.pack);
+    render(<QuestionPackManager storageFactory={() => storage} view="installed" />);
+    const card = within(await screen.findByTestId("question-pack-company-case-prep"));
+    fireEvent.click(card.getByText("Manage Company Case Prep"));
+    fireEvent.click(await card.findByRole("button", { name: "Remove local pack" }));
+    const remove = card.getByRole("button", { name: "Remove Pack" });
+    try {
+      writeQuestionPackPoolPreference({ mode: "selected_only", selectedPackIds: [validation.pack.id] });
+      fireEvent.click(remove);
+      expect(card.getByRole("button", { name: "Remove and use built-in content" })).toBeVisible();
+      expect(card.queryByRole("button", { name: "Remove Pack" })).not.toBeInTheDocument();
+      expect(card.getByRole("link", { name: "Question Pool Settings" })).toHaveAttribute("href", "/settings#question-pool-settings");
+      fireEvent.click(card.getByRole("button", { name: "Cancel" }));
+      expect(storage.peekAll("question_packs")).toHaveLength(1);
+      expect(removeQuestionPackFromPoolPreference).not.toHaveBeenCalled();
+    } finally {
+      localStorage.removeItem(questionPackPoolPreferenceStorageKey);
+    }
+  });
+
   it("keeps a successful deletion successful when selected-pack cleanup is unavailable", async () => {
     const storage = new MemoryAppStorage();
     const validation = validateQuestionPackPayload(validPackPayload(), "2026-08-31T00:00:00.000Z");
@@ -284,9 +309,7 @@ describe("QuestionPackManager", () => {
     });
 
     const preview = await screen.findByTestId("question-pack-preview");
-    const previewTitle = within(preview).getByText(
-      (_content, element) => element?.tagName === "P" && element.textContent?.endsWith(payload.title) === true
-    );
+    const previewTitle = within(preview).getByRole("heading", { name: `Ready to install: ${payload.title}` });
     const previewStats = preview.querySelectorAll("dd");
 
     expect(preview).toHaveClass("min-w-0", "grid-cols-[minmax(0,1fr)]");

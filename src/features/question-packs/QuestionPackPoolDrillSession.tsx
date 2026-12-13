@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import { LoadingState } from "@/components/LoadingState";
@@ -174,7 +175,7 @@ export function QuestionPackPoolDrillSession({
   return (
     <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-4 py-8 sm:px-6 lg:px-8">
       <PageHeader
-        action={{ href: state.status === "error" ? "/settings#question-pool-settings" : "/drills", label: t(state.status === "error" ? "Question Packs" : "Change Settings") }}
+        action={{ href: "/drills", label: t("Change Settings") }}
         description={t("Create a local drill session from the selected settings.")}
         eyebrow={t(sessionEyebrow ?? "Practice")}
         title={t(sessionTitle ?? "Active Drill Session")}
@@ -185,7 +186,8 @@ export function QuestionPackPoolDrillSession({
         <p className="border border-s-2 border-coral/30 border-s-coral bg-coral/10 p-4 text-sm leading-6 text-ink" role="alert">
           {t(state.status === "unavailable"
             ? "The active question pool has no questions in this focus area. Choose different drill settings or update your question pool in Settings."
-            : state.message)}
+            : state.message)}{" "}
+          <Link className="font-semibold text-teal underline" href="/settings#question-pool-settings">{t("Question Pool Settings")}</Link>
         </p>
       )}
     </main>
