@@ -11,6 +11,7 @@ describe("copyable answer formatting", () => {
     const tolerance = { type: "absolute" as const, value: 0.005 };
     expect(formatAnswerValue(value, "percentage_points", "en", tolerance)).toBe("8.0370625 pp");
     expect(formatAnswerValue(875 * 18.4, "none", "en", tolerance)).toBe("16,100");
+    expect(formatAnswerValue(2869.635416666667, "none", "en", tolerance)).toBe("2,869.635416666667");
     expect(formatAnswerValue(value, "none", "en", { ...tolerance, value: 1e-18 })).toBe(String(value));
     expect(formatAnswerValue(value, "none", "en", { ...tolerance, value: 0 })).toBe(String(value));
     for (const locale of ["en", "de", "ar", "fr", "hi"]) {

@@ -6,7 +6,10 @@ export function displayAnswerValue(value: number, tolerance?: ToleranceSpec): nu
   if (Number.isInteger(value) || !tolerance || tolerance.type === "range" || !tolerance.value) return value;
   const rounded = Number(value.toPrecision(12));
   const allowed = tolerance.type === "absolute" ? tolerance.value : Math.abs(value) * tolerance.value;
-  return Math.abs(rounded - value) <= allowed ? rounded : value;
+  // Subtracting close rates amplifies floating-point error. A broad grading
+  // tolerance alone should never truncate meaningful digits of a quotient.
+  const noise = 128 * Number.EPSILON * Math.abs(value);
+  return Math.abs(rounded - value) <= Math.min(allowed, noise) ? rounded : value;
 }
 
 /** Keep displayed answers precise and copyable with the locale-aware numeric parser. */

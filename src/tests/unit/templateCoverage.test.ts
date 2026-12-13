@@ -3,8 +3,10 @@ import { describe, expect, it } from "vitest";
 import { starterQuestionTemplates } from "@/data/questionTemplates/starterTemplates";
 import { categoryOptions, skillTagOptions } from "@/features/drills/drillSettingsOptions";
 import { generateQuestionFromTemplate } from "@/features/questions/questionGenerator";
+import { displayAnswerValue } from "@/lib/answerFormatting";
 import type { QuestionTemplate } from "@/lib/domain";
 import { createSeededRandom } from "@/lib/random/seededRandom";
+import { isWithinTolerance } from "@/lib/validation/validateAnswer";
 
 const placeholderPattern = /\{([A-Za-z_][A-Za-z0-9_]*)\}/g;
 const formulaIdentifierPattern = /\b[A-Za-z_][A-Za-z0-9_]*\b/g;
@@ -81,7 +83,11 @@ describe("starter template coverage", () => {
           renderedPlaceholderPattern
         );
         expect(question.explanation.steps.length, `${template.id} generated explanation`).toBeGreaterThanOrEqual(2);
-        expect(explanationText, `${template.id} generated explanation answer`).toContain(String(question.answer.value));
+        const { value, tolerance } = question.answer;
+        const shown = displayAnswerValue(value, tolerance);
+        expect(explanationText, `${template.id} generated explanation answer`).toContain(String(shown));
+        expect(isWithinTolerance(shown, value, tolerance), `${template.id} displayed answer must grade correctly`).toBe(true);
+        expect(Math.abs(shown - value)).toBeLessThanOrEqual(128 * Number.EPSILON * Math.abs(value));
       }
     }
   });
