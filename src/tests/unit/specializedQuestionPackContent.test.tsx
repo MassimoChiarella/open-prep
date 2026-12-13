@@ -7,6 +7,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { benchmarkTests } from "@/data/questionBank/benchmarkTests";
 import { exhibitDatasets } from "@/data/exhibits/exhibitDatasets";
 import { marketSizingTemplates } from "@/data/marketSizing/marketSizingTemplates";
+// Keep the initial chart transform outside the timed sprint interaction.
+import "@/features/exhibits/ExhibitChartRenderer";
 import { CasePracticeQuestionPackContent } from "@/features/question-packs/CasePracticeQuestionPackContent";
 import { QuestionPackDrillSessionLoader } from "@/features/question-packs/QuestionPackDrillSession";
 import {

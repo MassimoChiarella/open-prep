@@ -2,6 +2,9 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { exhibitDatasets } from "@/data/exhibits/exhibitDatasets";
+// Transform the chart dependency outside the timed interaction. The sprint
+// still loads it via prepareExhibitChart when the user starts.
+import "@/features/exhibits/ExhibitChartRenderer";
 import { ExhibitSprint } from "@/features/exhibits/ExhibitSprint";
 import { buildExhibitSprintItems } from "@/features/exhibits/exhibitSprintSelection";
 import { prepareExhibitChart } from "@/features/exhibits/LazyExhibitChart";
