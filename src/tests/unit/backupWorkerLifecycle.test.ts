@@ -21,6 +21,37 @@ const timestamp = "2026-10-04T12:00:00Z";
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); localStorage.clear(); });
 
 describe("validated restore preparation", () => {
+  it("can recover progress without writing unreviewed preferences when browser storage returns", async () => {
+    const source = new MemoryAppStorage();
+    await source.put("user_settings", createUserSettingsRecord(createDrillSettings({ questionCount: 6 }), timestamp));
+    const backup = await createCompleteBackupFromStorage(source, { selectedOptionalScopes: ["preferences"] });
+    const target = new MemoryAppStorage();
+    localStorage.setItem(localePreferenceStorageKey, "fr");
+    const read = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("Denied"); });
+    const prepared = await prepareCompleteRestore([new File([JSON.stringify(backup)], "backup.json")], () => target, new AbortController().signal);
+    read.mockRestore();
+    if (prepared.status !== "valid") throw new Error("Expected a valid backup");
+    expect(prepared.prepared.summary.preferencesUnavailable).toBe(true);
+    const result = await prepared.prepared.restore();
+    expect(result.preferenceResult.status).toBe("partial");
+    expect(result.preferenceResult.failedKeys).toContain(localePreferenceStorageKey);
+    expect(localStorage.getItem(localePreferenceStorageKey)).toBe("fr");
+    expect((await target.get("user_settings", "default"))?.settings.questionCount).toBe(6);
+  });
+
+  it("rechecks only the retained pool when restoring packs without preferences", async () => {
+    const backup = await createCompleteBackupFromStorage(new MemoryAppStorage(), { selectedOptionalScopes: ["packs"] });
+    const target = new MemoryAppStorage();
+    const prepared = await prepareCompleteRestore([new File([JSON.stringify(backup)], "backup.json")], () => target, new AbortController().signal);
+    if (prepared.status !== "valid") throw new Error("Expected a valid backup");
+    localStorage.setItem(localePreferenceStorageKey, "fr");
+    expect(prepared.prepared.preferencesChanged()).toBe(false);
+    localStorage.setItem(questionPackPoolPreferenceStorageKey, JSON.stringify({ mode: "selected_packs_only", selectedPackIds: ["new"] }));
+    expect(prepared.prepared.preferencesChanged()).toBe(true);
+    await expect(prepared.prepared.restore()).rejects.toMatchObject({ reason: "revision" });
+    prepared.prepared.dispose();
+  });
+
   it.each([true, false])("distinguishes empty included sections from omitted sections (included %s)", async (included) => {
     const source = new MemoryAppStorage();
     const target = new MemoryAppStorage();

@@ -927,7 +927,11 @@ export function LocalSettingsView({
                   tone="neutral"
                 />
                 <BackupSummary summary={restoreBackupSummary} current={restoreBackupSummary.current} />
-                {restoreBackupSummary.poolUnavailable ? (
+                {restoreBackupSummary.preferencesUnavailable ? (
+                  <p role="alert" className="text-sm leading-6 text-ink">
+                    {t("Preferences cannot be read and will stay unchanged. Check your question pool after restoring.")}
+                  </p>
+                ) : restoreBackupSummary.poolUnavailable ? (
                   <p role="alert" className="text-sm leading-6 text-ink">
                     {t(restoreBackupSummary.preferencesIncluded
                       ? "Some selected packs are missing. Your current question pool preference will be kept."

@@ -11,6 +11,7 @@ export type ValidatedCompleteBackupSet = Extract<Awaited<ReturnType<typeof valid
 export type CompleteRestoreSummary = CompleteBackupSummary & {
   current: { progress: number; privateEntries: number; packs: number };
   poolUnavailable?: boolean;
+  preferencesUnavailable?: boolean;
   replacementPackIds?: string[];
 };
 export type CompleteRestorePreview = { status: "valid"; summary: CompleteRestoreSummary } | { status: "invalid"; errors: string[] };
