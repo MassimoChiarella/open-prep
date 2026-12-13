@@ -25,6 +25,7 @@ import {
   createAllSavedAppDataPreview,
   type ClearAllSavedAppDataPreview
 } from "@/features/settings/localDataClear";
+import { reviewedProgressCount, type ReviewedLocalData } from "@/features/settings/localDataRecordInventory";
 import { prepareLocalDataInventory } from "@/features/settings/localDataInventoryPreparation";
 import { publishLocalDataInvalidation, subscribeToLocalDataInvalidation } from "@/features/settings/localDataInvalidation";
 import {
@@ -54,12 +55,12 @@ import {
 } from "@/features/settings/storagePersistence";
 import { ThemePreferenceSelect } from "@/features/theme/ThemePreferenceSelect";
 import type { DrillSettings } from "@/lib/domain";
-import { AppStorageConflictError, type AppStorage } from "@/lib/storage/appStorageTypes";
+import { AppStorageConflictError, progressStoreNames, type AppStorage } from "@/lib/storage/appStorageTypes";
 import { createIndexedDbAppStorage } from "@/lib/storage/indexedDbAppStorage";
 
 type SettingsStatus = "error" | "loading" | "ready" | "reset" | "resetting";
 type ExportStatus = "error" | "exported" | "exporting" | "idle";
-type ImportStatus = "error" | "idle" | "imported" | "importing" | "invalid" | "ready";
+type ImportStatus = "checking" | "error" | "idle" | "imported" | "importing" | "invalid" | "ready";
 type CompleteExportStatus = "downloaded" | "error" | "idle" | "prepared" | "preparing";
 type CompleteRestoreStatus = "checking" | "error" | "idle" | "invalid" | "partial" | "ready" | "restored" | "restoring";
 type PersistenceUiStatus = "checking" | "requesting" | StoragePersistenceStatus;
@@ -106,7 +107,12 @@ export function LocalSettingsView({
   const [importErrors, setImportErrors] = useState<string[]>([]);
   const [importSummary, setImportSummary] = useState<LocalProgressImportSummary | undefined>();
   const [importStatus, setImportStatus] = useState<ImportStatus>("idle");
-  const [pendingImport, setPendingImport] = useState<LocalProgressExport | undefined>();
+  const [pendingImport, setPendingImport] = useState<{
+    data: LocalProgressExport;
+    reviewed: ReviewedLocalData;
+    current: number;
+    incoming: number;
+  }>();
   const [pendingCompleteRestore, setPendingCompleteRestore] = useState<PreparedCompleteRestore>();
   const [personalClearConfirmed, setPersonalClearConfirmed] = useState(false);
   const [personalClearPreview, setPersonalClearPreview] = useState<ReviewedPersonalData>();
@@ -123,6 +129,7 @@ export function LocalSettingsView({
   const [resetConfirmed, setResetConfirmed] = useState(false);
   const [status, setStatus] = useState<SettingsStatus>("loading");
   const importRequest = useRef(0);
+  const importAbort = useRef<AbortController>();
   const restoreRequest = useRef(0);
   const restoreAbort = useRef<AbortController>();
   const exportRequest = useRef(0);
@@ -148,6 +155,7 @@ export function LocalSettingsView({
     return () => {
       unsubscribe();
       importRequest.current += 1;
+      importAbort.current?.abort();
       restoreRequest.current += 1;
       restoreAbort.current?.abort();
       exportRequest.current += 1;
@@ -449,6 +457,27 @@ export function LocalSettingsView({
     }
   }
 
+  useEffect(() => {
+    if (!pendingCompleteRestore || completeRestoreStatus !== "ready") return;
+    const recheckPreferences = () => {
+      if (!pendingCompleteRestore.preferencesChanged()) return;
+      pendingCompleteRestore.dispose();
+      setPendingCompleteRestore(undefined);
+      setCompleteRestoreConfirmed(false);
+      setCompleteRestoreErrors(["Saved data changed. Select the backup again to review the new counts."]);
+      setCompleteRestoreStatus("invalid");
+    };
+    window.addEventListener("storage", recheckPreferences);
+    return () => window.removeEventListener("storage", recheckPreferences);
+  }, [pendingCompleteRestore, completeRestoreStatus]);
+
+  function cancelRestore() {
+    restoreAbort.current?.abort();
+    setPendingCompleteRestore(undefined);
+    setCompleteRestoreConfirmed(false);
+    setCompleteRestoreStatus("idle");
+  }
+
   async function handleCompleteRestore() {
     if (pendingCompleteRestore === undefined || !completeRestoreConfirmed) return;
 
@@ -559,8 +588,10 @@ export function LocalSettingsView({
 
   async function handleImportFile(event: ChangeEvent<HTMLInputElement>) {
     if (importStatus === "importing") return;
+    importAbort.current?.abort();
     const request = ++importRequest.current;
     const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = "";
 
     setImportConfirmed(false);
     setImportErrors([]);
@@ -579,6 +610,7 @@ export function LocalSettingsView({
       return;
     }
 
+    setImportStatus("checking");
     try {
       const text = await file.text();
       if (request !== importRequest.current) return;
@@ -591,8 +623,24 @@ export function LocalSettingsView({
         return;
       }
 
-      setPendingImport(validation.exportData);
-      setImportStatus("ready");
+      const controller = new AbortController();
+      importAbort.current = controller;
+      const data = validation.exportData;
+      try {
+        const inventory = await prepareLocalDataInventory(storageFactory, controller.signal);
+        if (request !== importRequest.current) return;
+        setPendingImport({
+          data,
+          reviewed: { generation: inventory.generation, revision: inventory.revision },
+          current: reviewedProgressCount(inventory, data.privacyScope === "complete"),
+          incoming: progressStoreNames.reduce((total, name) => total + data.stores[name].length, 0)
+        });
+        setImportStatus("ready");
+      } catch {
+        if (request !== importRequest.current) return;
+        setImportErrors(["Local settings are unavailable."]);
+        setImportStatus("invalid");
+      }
     } catch {
       if (request !== importRequest.current) return;
       setImportErrors(["Import file must contain valid JSON."]);
@@ -611,16 +659,22 @@ export function LocalSettingsView({
 
     try {
       storage = storageFactory();
-      await replaceLocalProgressWithImport(storage, pendingImport);
+      await replaceLocalProgressWithImport(storage, pendingImport.data, pendingImport.reviewed);
       setImportConfirmed(false);
-      setImportSummary(createLocalProgressImportSummary(pendingImport));
+      setImportSummary(createLocalProgressImportSummary(pendingImport.data));
       setPendingImport(undefined);
-      setSavedSettings(pendingImport.stores.user_settings[0]?.settings);
+      setSavedSettings(pendingImport.data.stores.user_settings[0]?.settings);
       setStatus("ready");
       setImportStatus("imported");
       refreshInventory();
-    } catch {
-      setImportStatus("error");
+    } catch (error) {
+      setImportConfirmed(false);
+      if (error instanceof AppStorageConflictError) {
+        setPendingImport(undefined);
+        setImportErrors(["Saved data changed. Select the backup again to review the new counts."]);
+        setImportStatus("invalid");
+        refreshInventory();
+      } else setImportStatus("error");
     } finally {
       storage?.close();
     }
@@ -831,8 +885,7 @@ export function LocalSettingsView({
                 </button>)}
               </div>
             )}
-            <CompleteExportStatusMessage status={completeExportStatus} />
-            {completeExportStatus === "error" && completeExportError !== undefined ? <p role="alert" className="text-sm text-ink">{t(completeExportError)}</p> : null}
+            <CompleteExportStatusMessage error={completeExportError} status={completeExportStatus} />
             {completeExportStatus === "error" && completeExportError === "Saved data is incompatible with backups. Review individual records in recovery." ? <a
               className="inline-flex min-h-11 items-center font-semibold text-teal underline"
               href="#record-recovery"
@@ -874,6 +927,15 @@ export function LocalSettingsView({
                   tone="neutral"
                 />
                 <BackupSummary summary={restoreBackupSummary} current={restoreBackupSummary.current} />
+                {restoreBackupSummary.poolUnavailable ? (
+                  <p role="alert" className="text-sm leading-6 text-ink">
+                    {t(restoreBackupSummary.preferencesIncluded
+                      ? "Some selected packs are missing. Your current question pool preference will be kept."
+                      : "This will remove selected packs. Choose other packs or built-in content.")}{" "}
+                    <a className="font-semibold text-teal underline" href="#question-pool-settings">{t("Question Pool Settings")}</a>
+                  </p>
+                ) : null}
+                <OtherTabsWarning />
                 <label className={confirmationLabelClass}>
                   <input
                     checked={completeRestoreConfirmed}
@@ -890,6 +952,10 @@ export function LocalSettingsView({
                   type="button"
                 >
                   {t(completeRestoreStatus === "restoring" ? "Restoring backup..." : "Restore Selected Sections")}
+                </button>
+                <button className="min-h-11 w-fit px-4 text-sm font-semibold text-teal underline"
+                  disabled={completeRestoreStatus === "restoring"} onClick={cancelRestore} type="button">
+                  {t("Cancel")}
                 </button>
               </div>
             )}
@@ -912,7 +978,15 @@ export function LocalSettingsView({
                 type="file"
               />
             </label>
-            {pendingImport?.privacyScope === "complete" ? <LocalSaveNotice
+            {pendingImport ? (
+              <>
+                <dl><SettingsStat label={t("Progress records")} value={t("On device {current} · In backup {incoming}", {
+                  current: formatNumber(pendingImport.current), incoming: formatNumber(pendingImport.incoming)
+                })} /></dl>
+                <OtherTabsWarning />
+              </>
+            ) : null}
+            {pendingImport?.data.privacyScope === "complete" ? <LocalSaveNotice
               detail={t("Importing this file replaces all saved private data and progress. Private records absent from this file will be removed.")}
               label={t("Private data")}
               tone="neutral"
@@ -1020,6 +1094,7 @@ export function LocalSettingsView({
           </span>
         </summary>
         <div className="grid gap-6 border-t border-coral/20 pt-4">
+          <OtherTabsWarning />
           <section aria-labelledby="personal-data-clear-heading" className="grid gap-4" data-testid="settings-personal-clear">
             <div>
               <h3 className={uiSectionTitleClass} id="personal-data-clear-heading">{t("Personal Data")}</h3>
@@ -1246,14 +1321,23 @@ function PersistenceStatusMessage({ status }: { status: PersistenceUiStatus }) {
   return <LocalSaveNotice detail={t(current.detail)} label={t(current.label)} tone={current.tone} />;
 }
 
-function CompleteExportStatusMessage({ status }: { status: CompleteExportStatus }) {
+function OtherTabsWarning() {
+  const { t } = useI18n();
+  return (
+    <p className="border-s-2 border-coral px-3 py-2 text-sm font-medium leading-6 text-ink">
+      {t("Save your work in every OpenPrep tab before continuing. All tabs will return home and lose unsaved changes.")}
+    </p>
+  );
+}
+
+function CompleteExportStatusMessage({ status, error }: { status: CompleteExportStatus; error?: string }) {
   const { t } = useI18n();
   if (status === "preparing") return <LocalSaveNotice detail={t("Preparing backup...")} label={t("Complete Backup")} tone="neutral" />;
   if (status !== "downloaded" && status !== "error") return null;
 
   return (
     <LocalSaveNotice
-      detail={t(status === "downloaded" ? "Complete backup downloaded." : "Complete backup creation failed.")}
+      detail={t(status === "downloaded" ? "Complete backup downloaded." : error ?? "Complete backup creation failed.")}
       label={t("Complete Backup")}
       tone={status === "error" ? "error" : "success"}
     />
@@ -1421,6 +1505,7 @@ function ImportStatusMessage({
   summary?: LocalProgressImportSummary;
 }) {
   const { t } = useI18n();
+  if (status === "checking") return <LocalSaveNotice detail={t("Checking backup files...")} label={t("Import")} tone="neutral" />;
   if (status === "idle" || status === "importing") {
     return null;
   }

@@ -28,13 +28,14 @@ export function applyThemePreference(preference: ThemePreference): void {
   }
 }
 
-export function saveThemePreference(preference: ThemePreference): void {
+export function saveThemePreference(preference: ThemePreference): boolean {
   applyThemePreference(preference);
 
   try {
     window.localStorage.setItem(themePreferenceStorageKey, preference);
+    return true;
   } catch {
-    // The preference still applies for this session when storage is unavailable.
+    return false;
   }
 }
 

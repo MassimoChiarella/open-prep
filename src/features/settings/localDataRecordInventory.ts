@@ -12,6 +12,13 @@ export interface LocalDataRecordInventory extends ReviewedLocalData {
   personal: ReviewedPersonalData;
 }
 
+/** A market-sizing note is redacted in place, but private-only practice records are omitted entirely. */
+export function reviewedProgressCount(inventory: LocalDataRecordInventory, includePrivate: boolean): number {
+  const { fitStories, fullCaseDrafts, preparationProfiles } = inventory.personal;
+  const preservedRecords = includePrivate ? 0 : fitStories + fullCaseDrafts + preparationProfiles;
+  return Math.max(0, inventory.indexedDbRecords - inventory.installedPacks - preservedRecords);
+}
+
 /** Native counts do not clone history; private records are visited one at a time. */
 export async function readLocalDataRecordInventory(storage: AppStorage): Promise<LocalDataRecordInventory> {
   // Read the revision first so a write racing either scan also requires a fresh review.

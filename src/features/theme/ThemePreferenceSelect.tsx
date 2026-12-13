@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 
 import { uiInputs } from "@/components/uiStyles";
 import { useI18n } from "@/features/i18n/I18nProvider";
@@ -9,28 +9,40 @@ import {
   isThemePreference,
   readStoredThemePreference,
   saveThemePreference,
+  themePreferenceStorageKey,
   type ThemePreference
 } from "@/features/theme/theme";
 
 export function ThemePreferenceSelect() {
   const { t } = useI18n();
+  const selectId = useId();
   const [preference, setPreference] = useState<ThemePreference>("system");
+  const [saveFailed, setSaveFailed] = useState(false);
 
   useEffect(() => {
-    const timeoutId = window.setTimeout(() => {
+    function restoreTheme() {
       const storedPreference = readStoredThemePreference();
       setPreference(storedPreference);
       applyThemePreference(storedPreference);
-    });
+      setSaveFailed(false);
+    }
+    function onStorage(event: StorageEvent) {
+      if (event.key === null || event.key === themePreferenceStorageKey) restoreTheme();
+    }
 
-    return () => window.clearTimeout(timeoutId);
+    const timeoutId = window.setTimeout(restoreTheme);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.clearTimeout(timeoutId);
+      window.removeEventListener("storage", onStorage);
+    };
   }, []);
 
   return (
-    <label className="grid max-w-sm gap-2 text-sm font-medium text-ink/80">
-      {t("Theme")}
+    <div className="grid max-w-sm gap-2 text-sm font-medium text-ink/80">
+      <label htmlFor={selectId}>{t("Theme")}</label>
       <select
-        aria-label={t("Theme")}
+        id={selectId}
         className={uiInputs.compact}
         onChange={(event) => {
           const nextPreference = event.currentTarget.value;
@@ -38,7 +50,7 @@ export function ThemePreferenceSelect() {
           if (!isThemePreference(nextPreference)) return;
 
           setPreference(nextPreference);
-          saveThemePreference(nextPreference);
+          setSaveFailed(!saveThemePreference(nextPreference));
         }}
         value={preference}
       >
@@ -46,6 +58,14 @@ export function ThemePreferenceSelect() {
         <option value="light">{t("Light")}</option>
         <option value="dark">{t("Dark")}</option>
       </select>
-    </label>
+      {saveFailed ? (
+        <div role="alert">
+          <p>{t("Theme applied temporarily. Allow site storage, then retry to save it.")}</p>
+          <button className="min-h-11 font-semibold underline" type="button" onClick={() => setSaveFailed(!saveThemePreference(preference))}>
+            {t("Retry")}
+          </button>
+        </div>
+      ) : null}
+    </div>
   );
 }

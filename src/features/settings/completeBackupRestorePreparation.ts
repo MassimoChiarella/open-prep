@@ -1,12 +1,15 @@
 import { createBackupWorker, requestBackupWorker } from "@/features/settings/backupWorkerRequest";
 import { completeRestoreMetadata, readAndValidateCompleteRestore, reviewCompleteRestore, type CompleteRestoreMetadata, type CompleteRestorePreview, type CompleteRestoreSummary } from "@/features/settings/completeBackupRestoreData";
-import { replaceValidatedCompleteBackupSet, restoreCompleteBackupPreferences, type CompleteBackupRestoreResult } from "@/features/settings/completeBackupStorage";
+import { readQuestionPackPoolPreference } from "@/features/question-packs/questionPackPoolPreference";
+import { localPreferenceKeys } from "@/features/settings/localDataInventory";
+import { readBackupPreferences, replaceValidatedCompleteBackupSet, restoreCompleteBackupPreferences, type CompleteBackupRestoreResult } from "@/features/settings/completeBackupStorage";
 import { publishLocalDataInvalidation } from "@/features/settings/localDataInvalidation";
-import type { AppStorage } from "@/lib/storage/appStorageTypes";
+import { AppStorageConflictError, type AppStorage } from "@/lib/storage/appStorageTypes";
 import { createIndexedDbAppStorage } from "@/lib/storage/indexedDbAppStorage";
 
 export interface PreparedCompleteRestore {
   summary: CompleteRestoreSummary;
+  preferencesChanged(): boolean;
   restore(): Promise<CompleteRestoreMetadata & { preferenceResult: CompleteBackupRestoreResult["preferences"] }>;
   dispose(): void;
 }
@@ -49,13 +52,31 @@ export async function prepareCompleteRestore(
     }
     await storage.atomic({ stores: [], expectedGeneration }, () => ({ operations: [], result: undefined }));
     signal.throwIfAborted();
+    const review = summary.preferencesIncluded
+      ? { values: readBackupPreferences(), poolUnavailable: summary.poolUnavailable }
+      : undefined;
+    if (summary.replacementPackIds) {
+      const pool = readQuestionPackPoolPreference();
+      const ids = new Set(summary.replacementPackIds);
+      summary.poolUnavailable = pool.mode !== "built_in_only" && pool.selectedPackIds.some((id) => !ids.has(id));
+    }
+    function preferencesChanged() {
+      if (!review) return false;
+      try {
+        const current = readBackupPreferences();
+        return localPreferenceKeys.some((key) => review.values[key] !== current[key]);
+      } catch {
+        return true;
+      }
+    }
     return { status: "valid", prepared: {
-      summary, dispose,
+      summary, dispose, preferencesChanged,
       restore: async () => {
         signal.throwIfAborted();
         if (disposed) throw new Error("Select a backup before restoring.");
+        if (preferencesChanged()) throw new AppStorageConflictError("revision");
         const metadata = await apply();
-        const preferenceResult = restoreCompleteBackupPreferences(metadata.preferences);
+        const preferenceResult = restoreCompleteBackupPreferences(metadata.preferences, undefined, review);
         dispose();
         publishLocalDataInvalidation("progress_replaced", { failedPreferenceKeys: preferenceResult.failedKeys });
         return { ...metadata, preferenceResult };

@@ -1,3 +1,4 @@
+import { questionPackPoolPreferenceStorageKey } from "@/features/question-packs/questionPackPoolPreference";
 import { isPrivatePracticeRecord, preservePrivateData, privatePreservationStoreNames } from "@/features/settings/privateDataPreservation";
 import { hasPrivateMarketSizingText } from "@/features/market-sizing/marketSizingNote";
 import {
@@ -25,7 +26,12 @@ import {
 } from "@/lib/storage/appStorageTypes";
 
 type PreferenceReader = Pick<Storage, "getItem">;
-type PreferenceWriter = Pick<Storage, "setItem">;
+type PreferenceWriter = Pick<Storage, "setItem"> & Partial<PreferenceReader>;
+
+interface PreferenceReview {
+  values: ReturnType<typeof readBackupPreferences>;
+  poolUnavailable?: boolean;
+}
 
 export interface CompleteBackupStorageCreationOptions extends Omit<CompleteBackupCreationOptions, "preferences"> {
   preferenceStorage?: PreferenceReader;
@@ -211,10 +217,11 @@ export async function replaceValidatedCompleteBackupSet(
 
 export function restoreCompleteBackupPreferences(
   preferences: CompleteBackupPreferences | undefined,
-  storage: PreferenceWriter | undefined = getLocalStorage()
+  storage: PreferenceWriter | undefined = getLocalStorage(),
+  review?: PreferenceReview
 ): CompleteBackupRestoreResult["preferences"] {
   if (preferences === undefined) return { failedKeys: [], status: "not_selected" };
-  const failedKeys = writePreferences(storage, preferences);
+  const failedKeys = writePreferences(storage, preferences, review);
   return { failedKeys, status: failedKeys.length === 0 ? "restored" : "partial" };
 }
 
@@ -254,12 +261,19 @@ export function readBackupPreferences(storage: PreferenceReader | undefined = ge
   throw new Error("Preferences could not be read. Deselect preferences and try again.");
 }
 
-function writePreferences(storage: PreferenceWriter | undefined, preferences: CompleteBackupPreferences): string[] {
+function writePreferences(storage: PreferenceWriter | undefined, preferences: CompleteBackupPreferences, review?: PreferenceReview): string[] {
   const failedKeys: string[] = [];
 
   for (const key of localPreferenceKeys) {
     try {
       if (storage === undefined) throw new Error("Preference storage is unavailable.");
+      // localStorage cannot participate in the worker's IndexedDB transaction. Preserve any
+      // newer value written during that transaction and report a partial restore to the caller.
+      if (review && (storage.getItem?.(key) !== review.values[key] ||
+          (key === questionPackPoolPreferenceStorageKey && review.poolUnavailable))) {
+        failedKeys.push(key);
+        continue;
+      }
       storage.setItem(key, preferences[key]);
     } catch {
       failedKeys.push(key);

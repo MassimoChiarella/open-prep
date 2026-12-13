@@ -1,4 +1,5 @@
 import { isPrivatePracticeRecord, preservePrivateData, privatePreservationStoreNames } from "@/features/settings/privateDataPreservation";
+import type { ReviewedLocalData } from "@/features/settings/localDataRecordInventory";
 import { publishLocalDataInvalidation } from "@/features/settings/localDataInvalidation";
 import { assertBackupCompatibleRecords, inspectStoredRecord, IncompatibleStoredRecordError, type StoredRecordIssue } from "@/features/settings/recordDiagnostics";
 import { isFullCaseDraftRecord } from "@/features/case-practice/simulation/fullCaseDraft";
@@ -131,7 +132,8 @@ export async function prepareStandardProgressExportFromStorage(
 
 export async function replaceLocalProgressWithImport(
   storage: AppStorage,
-  exportData: LocalProgressExportV1
+  exportData: LocalProgressExportV1,
+  reviewed?: ReviewedLocalData
 ): Promise<void> {
   const validation = validateLocalProgressImportPayload(exportData);
 
@@ -143,12 +145,16 @@ export async function replaceLocalProgressWithImport(
   const imported = normalizeSnapshotTimestamps(Object.fromEntries(
     progressStoreNames.map((key) => [key, validation.exportData.stores[key]])
   ) as LocalProgressExportStores);
-  await storage.replaceSnapshot(imported, validation.exportData.privacyScope === "standard" ? {
-    readStores: privatePreservationStoreNames,
-    preserve: (current) => normalizeSnapshotTimestamps(preservePrivateData(imported, {
-      practice_records: current.practice_records ?? [], market_sizing_attempts: current.market_sizing_attempts ?? []
-    }))
-  } : {});
+  await storage.replaceSnapshot(imported, {
+    expectedGeneration: reviewed?.generation,
+    expectedRevision: reviewed?.revision,
+    ...(validation.exportData.privacyScope === "standard" ? {
+      readStores: privatePreservationStoreNames,
+      preserve: (current) => normalizeSnapshotTimestamps(preservePrivateData(imported, {
+        practice_records: current.practice_records ?? [], market_sizing_attempts: current.market_sizing_attempts ?? []
+      }))
+    } : {})
+  });
   publishLocalDataInvalidation("progress_replaced");
 }
 

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createFitStoryRecord } from "@/features/case-practice/fit/fitPractice";
 import { localePreferenceStorageKey } from "@/features/i18n/i18n";
+import { questionPackPoolPreferenceStorageKey, writeQuestionPackPoolPreference } from "@/features/question-packs/questionPackPoolPreference";
 import { prepareCompleteRestore } from "@/features/settings/completeBackupRestorePreparation";
 import { createCompleteBackupFromStorage } from "@/features/settings/completeBackupStorage";
 import * as backupSet from "@/features/settings/completeBackupSet";
@@ -31,7 +32,7 @@ describe("validated restore preparation", () => {
     if (prepared.status !== "valid") throw new Error("Expected a valid backup");
     expect(prepared.prepared.summary).toMatchObject({
       packsIncluded: included, privateTextIncluded: included, privateEntryCount: 0, packCount: 0,
-      current: { progress: 1, privateEntries: 1, packs: 0 }
+      current: { progress: included ? 1 : 0, privateEntries: 1, packs: 0 }
     });
     await target.put("user_settings", createUserSettingsRecord(createDrillSettings(), timestamp));
     await expect(prepared.prepared.restore()).rejects.toMatchObject({ reason: "revision" });
@@ -67,14 +68,70 @@ describe("validated restore preparation", () => {
     const target = new MemoryAppStorage();
     const current = createUserSettingsRecord(createDrillSettings({ questionCount: 3 }), timestamp);
     await target.put("user_settings", current);
+    localStorage.setItem(localePreferenceStorageKey, "fr");
     const prepared = await prepareCompleteRestore([new File([JSON.stringify(backup)], "backup.json")], () => target, new AbortController().signal);
     if (prepared.status !== "valid") throw new Error("Expected a valid backup");
-    localStorage.setItem(localePreferenceStorageKey, "fr");
     await target.mutate([], { advanceGeneration: true });
     await expect(prepared.prepared.restore()).rejects.toMatchObject({ reason: "generation" });
     expect(await target.get("user_settings", "default")).toEqual(normalizeStoredTimestamps("user_settings", current));
     expect(localStorage.getItem(localePreferenceStorageKey)).toBe("fr");
     prepared.prepared.dispose();
+  });
+
+  it("counts a scored attempt with a redacted note once alongside the separately retained private note", async () => {
+    const target = new MemoryAppStorage();
+    await target.put("market_sizing_attempts", { id: "sizing-1", templateId: "sizing", startedAt: timestamp, note: "Private" });
+    const backup = await createCompleteBackupFromStorage(new MemoryAppStorage());
+    const result = await prepareCompleteRestore([new File([JSON.stringify(backup)], "backup.json")], () => target, new AbortController().signal);
+    if (result.status !== "valid") throw new Error("Expected a valid backup");
+    expect(result.prepared.summary.current).toMatchObject({ progress: 1, privateEntries: 1 });
+    result.prepared.dispose();
+  });
+
+  it.each([true, false])("checks only preferences included in the review, even without a storage event (%s)", async (included) => {
+    const target = new MemoryAppStorage();
+    await target.put("user_settings", createUserSettingsRecord(createDrillSettings(), timestamp));
+    const backup = await createCompleteBackupFromStorage(new MemoryAppStorage(), { selectedOptionalScopes: included ? ["preferences"] : [] });
+    const result = await prepareCompleteRestore([new File([JSON.stringify(backup)], "backup.json")], () => target, new AbortController().signal);
+    if (result.status !== "valid") throw new Error("Expected a valid backup");
+    localStorage.setItem(localePreferenceStorageKey, "fr");
+    if (included) {
+      await expect(result.prepared.restore()).rejects.toMatchObject({ reason: "revision" });
+      expect(await target.count("user_settings")).toBe(1);
+    } else {
+      await result.prepared.restore();
+      expect(await target.count("user_settings")).toBe(0);
+    }
+    expect(localStorage.getItem(localePreferenceStorageKey)).toBe("fr");
+    result.prepared.dispose();
+  });
+
+  it("keeps a preference changed during the database write and reports partial completion", async () => {
+    const target = new MemoryAppStorage();
+    const backup = await createCompleteBackupFromStorage(new MemoryAppStorage(), { selectedOptionalScopes: ["preferences"] });
+    const prepared = await prepareCompleteRestore([new File([JSON.stringify(backup)], "backup.json")], () => target, new AbortController().signal);
+    if (prepared.status !== "valid") throw new Error("Expected a valid backup");
+    const replace = target.replaceSnapshot.bind(target);
+    vi.spyOn(target, "replaceSnapshot").mockImplementationOnce(async (...args) => {
+      await replace(...args);
+      localStorage.setItem(localePreferenceStorageKey, "fr");
+    });
+    const restored = await prepared.prepared.restore();
+    expect(restored.preferenceResult).toEqual({ status: "partial", failedKeys: [localePreferenceStorageKey] });
+    expect(localStorage.getItem(localePreferenceStorageKey)).toBe("fr");
+  });
+
+  it("warns and retains a usable pool when the backup preference points to absent packs", async () => {
+    writeQuestionPackPoolPreference({ mode: "selected_only", selectedPackIds: ["missing"] });
+    const backup = await createCompleteBackupFromStorage(new MemoryAppStorage(), { selectedOptionalScopes: ["preferences"] });
+    localStorage.clear();
+    const target = new MemoryAppStorage();
+    const prepared = await prepareCompleteRestore([new File([JSON.stringify(backup)], "backup.json")], () => target, new AbortController().signal);
+    if (prepared.status !== "valid") throw new Error("Expected a valid backup");
+    expect(prepared.prepared.summary.poolUnavailable).toBe(true);
+    const result = await prepared.prepared.restore();
+    expect(result.preferenceResult).toEqual({ status: "partial", failedKeys: [questionPackPoolPreferenceStorageKey] });
+    expect(localStorage.getItem(questionPackPoolPreferenceStorageKey)).toBeNull();
   });
 
   it("rejects a checksum mismatch before creating an applicable preview", async () => {

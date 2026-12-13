@@ -388,6 +388,74 @@ describe("LocalSettingsView", () => {
     expect(window.localStorage.getItem(timingAccommodationPreferenceKey)).toBe("double_time");
   });
 
+  it("requires renewed Standard import review after a same-count edit and allows selecting the file again", async () => {
+    const storage = new MemoryAppStorage();
+    const timestamp = "2026-12-12T12:00:00.000Z";
+    await storage.put("user_settings", createUserSettingsRecord(createDrillSettings({ questionCount: 3 }), timestamp));
+    const data = await createLocalProgressExport(new MemoryAppStorage(), timestamp);
+    const file = testFile(serializeLocalProgressExport(data), "empty.json");
+    render(<LocalSettingsView storageFactory={() => storage} />);
+    openDisclosure("settings-local-data");
+    const region = within(screen.getByRole("region", { name: "Import Local Progress" }));
+    const fileInput = region.getByLabelText("Import Local Progress", { selector: "input" });
+    const confirm = region.getByRole("checkbox");
+    const apply = region.getByRole("button", { name: "Import And Replace" });
+    fireEvent.change(fileInput, { target: { files: [file] } });
+    await region.findByText("On device 1 · In backup 0");
+    expect(region.getByText(/Save your work in every OpenPrep tab/)).toBeVisible();
+    fireEvent.click(confirm);
+    await storage.put("user_settings", createUserSettingsRecord(createDrillSettings({ questionCount: 12 }), timestamp));
+    fireEvent.click(apply);
+    await region.findByText(/Saved data changed/);
+    expect(confirm).not.toBeChecked();
+    expect(apply).toBeDisabled();
+    expect((await storage.get("user_settings", "default"))?.settings.questionCount).toBe(12);
+    fireEvent.change(fileInput, { target: { files: [file] } });
+    await region.findByText("On device 1 · In backup 0");
+    fireEvent.click(confirm);
+    fireEvent.click(apply);
+    await region.findByText("Local progress import replaced data on this device.");
+    expect(await storage.count("user_settings")).toBe(0);
+  });
+
+  it("cancels reviewed replacements and invalidates approval on a cross-tab preference change", async () => {
+    const target = new MemoryAppStorage();
+    const backup = await createCompleteBackupFromStorage(new MemoryAppStorage(), { selectedOptionalScopes: ["preferences"] });
+    const file = testFile(JSON.stringify(backup), "preferences.json");
+    render(<LocalSettingsView storageFactory={() => target} />);
+    openDisclosure("settings-local-data");
+    const input = screen.getByLabelText("Choose a complete backup file");
+    fireEvent.change(input, { target: { files: [file] } });
+    const review = within(await screen.findByTestId("complete-backup-restore-preview"));
+    expect(review.getByText(/Save your work in every OpenPrep tab/)).toBeVisible();
+    fireEvent.click(review.getByRole("checkbox"));
+    fireEvent.click(review.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByTestId("complete-backup-restore-preview")).not.toBeInTheDocument();
+    fireEvent.change(input, { target: { files: [file] } });
+    const fresh = within(await screen.findByTestId("complete-backup-restore-preview"));
+    expect(fresh.getByRole("checkbox")).not.toBeChecked();
+    fireEvent.click(fresh.getByRole("checkbox"));
+    localStorage.setItem(themePreferenceStorageKey, "dark");
+    fireEvent(window, new StorageEvent("storage", { key: themePreferenceStorageKey, newValue: "dark" }));
+    expect(await screen.findByText(/Saved data changed/)).toBeVisible();
+    expect(screen.queryByTestId("complete-backup-restore-preview")).not.toBeInTheDocument();
+    expect(localStorage.getItem(themePreferenceStorageKey)).toBe("dark");
+  });
+
+  it("announces backup creation failure once and clears the error after successful retry", async () => {
+    const storage = new MemoryAppStorage();
+    render(<LocalSettingsView storageFactory={() => storage} />);
+    openDisclosure("settings-local-data");
+    vi.spyOn(storage, "getSnapshot").mockRejectedValueOnce(new Error("Complete backup creation failed."));
+    const prepare = screen.getByRole("button", { name: "Prepare Complete Backup" });
+    fireEvent.click(prepare);
+    const message = await screen.findByText("Complete backup creation failed.");
+    expect(message.closest("[role=status]")).toBeInTheDocument();
+    fireEvent.click(prepare);
+    await screen.findByTestId("complete-backup-export-preview");
+    expect(screen.queryByText("Complete backup creation failed.")).not.toBeInTheDocument();
+  });
+
   it("warns about historical private content before confirming and imports its actual complete scope", async () => {
     const storage = new MemoryAppStorage();
     await seedPersonalData(storage);

@@ -2,26 +2,45 @@ import { readFileText } from "@/features/settings/backupFileParsing";
 import type { CompleteBackupPreferences, CompleteBackupScope } from "@/features/settings/completeBackup";
 import { validateCompleteBackupSet } from "@/features/settings/completeBackupSet";
 import { createCompleteBackupSummary, type CompleteBackupRestoreResult, type CompleteBackupSummary } from "@/features/settings/completeBackupStorage";
+import { parseQuestionPackPoolPreference, questionPackPoolPreferenceStorageKey } from "@/features/question-packs/questionPackPoolPreference";
 import type { DrillSettings } from "@/lib/domain";
-import { readLocalDataRecordInventory } from "@/features/settings/localDataRecordInventory";
+import { readLocalDataRecordInventory, reviewedProgressCount } from "@/features/settings/localDataRecordInventory";
 import type { AppStorage } from "@/lib/storage/appStorageTypes";
 
 export type ValidatedCompleteBackupSet = Extract<Awaited<ReturnType<typeof validateCompleteBackupSet>>, { status: "valid" }>;
 export type CompleteRestoreSummary = CompleteBackupSummary & {
   current: { progress: number; privateEntries: number; packs: number };
+  poolUnavailable?: boolean;
+  replacementPackIds?: string[];
 };
 export type CompleteRestorePreview = { status: "valid"; summary: CompleteRestoreSummary } | { status: "invalid"; errors: string[] };
 
 export async function reviewCompleteRestore(storage: AppStorage, validation: ValidatedCompleteBackupSet) {
   const inventory = await readLocalDataRecordInventory(storage);
+  const incoming = summarizeCompleteRestore(validation);
+  const replacementPackIds = incoming.packsIncluded
+    ? validation.backups.flatMap(({ sections }) => sections.packs?.map(({ id }) => id) ?? [])
+    : undefined;
   const summary: CompleteRestoreSummary = {
-    ...summarizeCompleteRestore(validation),
+    ...incoming,
     current: {
-      progress: inventory.indexedDbRecords - inventory.installedPacks,
+      progress: reviewedProgressCount(inventory, incoming.privateTextIncluded),
       privateEntries: inventory.personal.totalItems,
       packs: inventory.installedPacks
     }
   };
+  if (incoming.preferencesIncluded) {
+    const pool = parseQuestionPackPoolPreference(validation.backups[0].sections.preferences?.[questionPackPoolPreferenceStorageKey] ?? null);
+    if (pool.mode !== "built_in_only") {
+      const installed = new Set(replacementPackIds);
+      if (!replacementPackIds) await storage.scan("question_packs", ({ id }) => { installed.add(id); });
+      summary.poolUnavailable = pool.selectedPackIds.some((id) => !installed.has(id)) ||
+        (pool.mode === "selected_only" && pool.selectedPackIds.length === 0);
+    }
+  } else if (replacementPackIds) {
+    // Only the main thread can compare replacement packs to a retained localStorage preference.
+    summary.replacementPackIds = replacementPackIds;
+  }
   return { summary, revision: inventory.revision };
 }
 
