@@ -21,6 +21,7 @@ import {
   questionPackMaxFileBytes,
   questionPackMaxInstalledBytes,
   questionPackMaxInstalledPacks,
+  LastSelectedPackError,
   QuestionPackConflictError,
   QuestionPackQuotaError,
   saveQuestionPack,
@@ -326,22 +327,46 @@ export function QuestionPackManager({
     }
   }
 
-  function isLastSelection(packId: string) {
+  function otherExclusiveSelections(packId: string) {
     const pool = readQuestionPackPoolPreference();
-    return pool.mode === "selected_only" && pool.selectedPackIds.length === 1 && pool.selectedPackIds[0] === packId;
+    if (pool.mode !== "selected_only" || !pool.selectedPackIds.includes(packId)) return undefined;
+    return pool.selectedPackIds.filter((id) => id !== packId);
   }
 
-  function requestDelete(pack: QuestionPackRecord) {
-    setRemovingLastSelection(isLastSelection(pack.id));
+  async function hasInstalledPack(storage: AppStorage, ids: readonly string[]) {
+    // The visible list is paginated. Stop as soon as a selected alternative exists.
+    for (const id of ids) {
+      if (await storage.get("question_packs", id)) return true;
+    }
+    return false;
+  }
+
+  async function requestDelete(pack: QuestionPackRecord) {
+    if (deleteInFlight.current) return;
+    deleteInFlight.current = true;
     setDeleteError(undefined);
-    setDeleteTarget(pack);
+    const alternatives = otherExclusiveSelections(pack.id);
+    let storage: AppStorage | undefined;
+    try {
+      if (alternatives?.length) {
+        storage = storageFactory();
+        setRemovingLastSelection(!await hasInstalledPack(storage, alternatives));
+      } else setRemovingLastSelection(alternatives?.length === 0);
+      setDeleteTarget(pack);
+    } catch {
+      setDeleteError(t("Installed question packs are unavailable."));
+    } finally {
+      deleteInFlight.current = false;
+      storage?.close();
+    }
   }
 
   async function handleDelete(useBuiltInsIfEmpty = false) {
     if (deleteInFlight.current || deleteTarget === undefined) return;
     const packId = deleteTarget.id;
     // A different tab may have changed the selection while the confirmation was open.
-    if (!useBuiltInsIfEmpty && isLastSelection(packId)) {
+    const alternatives = useBuiltInsIfEmpty ? undefined : otherExclusiveSelections(packId);
+    if (alternatives?.length === 0) {
       setRemovingLastSelection(true);
       return;
     }
@@ -351,22 +376,25 @@ export function QuestionPackManager({
 
     try {
       storage = storageFactory();
-      const count = await deleteQuestionPack(storage, packId, deleteTarget);
+      const count = await deleteQuestionPack(storage, packId, deleteTarget, alternatives);
       try {
-        const pool = useBuiltInsIfEmpty
-          ? removeQuestionPackFromPoolPreference(packId, undefined, true)
+        const remaining = useBuiltInsIfEmpty ? otherExclusiveSelections(packId) : undefined;
+        const pool = remaining && !await hasInstalledPack(storage, remaining)
+          ? removeQuestionPackFromPoolPreference(packId, undefined, true, remaining)
           : removeQuestionPackFromPoolPreference(packId);
-        setNeedsPoolSelection(pool?.mode === "selected_only" && (pool.selectedPackIds.length === 0 || count === 0));
+        setNeedsPoolSelection(pool?.mode === "selected_only" && !await hasInstalledPack(storage, pool.selectedPackIds));
       } catch {
         // Deletion succeeded, but the saved selection may still refer to the missing pack.
-        setNeedsPoolSelection(removingLastSelection);
+        setNeedsPoolSelection(readQuestionPackPoolPreference().mode === "selected_only");
       }
       setPacks((current) => current.filter((pack) => pack.id !== packId));
       setInstalledCount(count);
       setDeleteTarget(undefined);
       setDeleteError(undefined);
     } catch (error) {
-      if (error instanceof QuestionPackConflictError) {
+      if (error instanceof LastSelectedPackError) {
+        setRemovingLastSelection(true);
+      } else if (error instanceof QuestionPackConflictError) {
         const latest = error.current;
         setPacks((current) => sortPacks(current.flatMap((pack) => pack.id !== packId ? [pack] : latest === undefined ? [] : [latest])));
         if (latest === undefined) setInstalledCount((count) => Math.max(0, count - 1));
@@ -620,7 +648,7 @@ export function QuestionPackManager({
               key={pack.id}
               onCancelDelete={() => setDeleteTarget(undefined)}
               onConfirmDelete={(useBuiltIns) => void handleDelete(useBuiltIns)}
-              onRequestDelete={() => requestDelete(pack)}
+              onRequestDelete={() => void requestDelete(pack)}
               removingLastSelection={removingLastSelection}
               pack={pack}
               savingDelete={deleteSavingId === pack.id}

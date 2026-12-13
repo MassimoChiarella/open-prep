@@ -124,6 +124,21 @@ describe("QuestionPackPoolSettings", () => {
     ));
   });
 
+  it("keeps the saved selection when the installed list cannot be read", async () => {
+    const saved = serializeQuestionPackPoolPreference({
+      mode: "built_in_and_selected", selectedPackIds: ["pack-a"]
+    });
+    const preferences = new MemoryPreferenceStorage({ [questionPackPoolPreferenceStorageKey]: saved });
+    render(<QuestionPackPoolSettings preferenceStorage={preferences} storageFactory={() => {
+      throw new Error("IndexedDB unavailable");
+    }} />);
+    expect(await screen.findByText("Installed question packs are unavailable.")).toBeVisible();
+    const save = screen.getByRole("button", { name: "Save Question Pool" });
+    expect(save).toBeDisabled();
+    fireEvent.click(save);
+    expect(preferences.getItem(questionPackPoolPreferenceStorageKey)).toBe(saved);
+  });
+
   it("reports a preference write failure", async () => {
     const preferences = new MemoryPreferenceStorage({}, true);
 

@@ -10,9 +10,9 @@ import { fitPracticePrompts } from "@/data/casePractice/fitPrompts";
 import { fullCaseSimulations } from "@/data/casePractice/fullCaseSimulations";
 import { structuringPrompts } from "@/data/casePractice/structuringPrompts";
 import { synthesisPrompts } from "@/data/casePractice/synthesisPrompts";
-import { questionPackPoolPreferenceStorageKey, writeQuestionPackPoolPreference } from "@/features/question-packs/questionPackPoolPreference";
+import { questionPackPoolPreferenceStorageKey, readQuestionPackPoolPreference, writeQuestionPackPoolPreference } from "@/features/question-packs/questionPackPoolPreference";
 import { QuestionPackManager } from "@/features/question-packs/QuestionPackManager";
-import { questionPackMaxFileBytes, validateQuestionPackPayload } from "@/features/question-packs/questionPack";
+import { questionPackListPageSize, questionPackMaxFileBytes, validateQuestionPackPayload } from "@/features/question-packs/questionPack";
 import { MemoryAppStorage } from "@/tests/unit/memoryAppStorage";
 
 const removeQuestionPackFromPoolPreference = vi.hoisted(() => vi.fn());
@@ -261,6 +261,45 @@ describe("QuestionPackManager", () => {
       fireEvent.click(card.getByRole("button", { name: "Cancel" }));
       expect(storage.peekAll("question_packs")).toHaveLength(1);
       expect(removeQuestionPackFromPoolPreference).not.toHaveBeenCalled();
+    } finally {
+      localStorage.removeItem(questionPackPoolPreferenceStorageKey);
+    }
+  });
+
+  it.each(["initially", "during confirmation"])("protects the last installed selection when another ID goes missing %s", async (when) => {
+    const storage = new MemoryAppStorage();
+    const validation = validateQuestionPackPayload(validPackPayload(), "2026-08-31T00:00:00.000Z");
+    if (validation.status !== "valid") throw new Error(validation.errors.join("\n"));
+    await storage.put("question_packs", validation.pack);
+    const unrelated = Array.from({ length: when === "initially" ? 1 : questionPackListPageSize - 1 }, (_, i) => `other-${i}`);
+    for (const id of unrelated) await storage.put("question_packs", { ...validation.pack, id, title: "Not selected" });
+    if (when === "during confirmation") {
+      await storage.put("question_packs", { ...validation.pack, id: "alternative", title: "Other", importedAt: "2026-07-01T00:00:00.000Z" });
+    }
+    const getAll = vi.spyOn(storage, "getAll");
+    const preference = await vi.importActual<typeof import("@/features/question-packs/questionPackPoolPreference")>(
+      "@/features/question-packs/questionPackPoolPreference"
+    );
+    removeQuestionPackFromPoolPreference.mockImplementationOnce(preference.removeQuestionPackFromPoolPreference);
+    writeQuestionPackPoolPreference({ mode: "selected_only", selectedPackIds: [validation.pack.id, "alternative"] });
+    try {
+      render(<QuestionPackManager storageFactory={() => storage} view="installed" />);
+      const card = within(await screen.findByTestId("question-pack-company-case-prep"));
+      fireEvent.click(card.getByText("Manage Company Case Prep"));
+      fireEvent.click(await card.findByRole("button", { name: "Remove local pack" }));
+      if (when === "during confirmation") {
+        expect(screen.queryByTestId("question-pack-alternative")).toBeNull();
+        const remove = await card.findByRole("button", { name: "Remove Pack" });
+        await storage.delete("question_packs", "alternative");
+        fireEvent.click(remove);
+      }
+      const fallback = await card.findByRole("button", { name: "Remove and use built-in content" });
+      expect(storage.peekAll("question_packs")).toHaveLength(unrelated.length + 1);
+      expect(card.queryByRole("button", { name: "Remove Pack" })).toBeNull();
+      fireEvent.click(fallback);
+      await waitFor(() => expect(readQuestionPackPoolPreference()).toEqual({ mode: "built_in_only", selectedPackIds: [] }));
+      expect(storage.peekAll("question_packs").map(({ id }) => id)).toEqual(unrelated);
+      expect(getAll).not.toHaveBeenCalled();
     } finally {
       localStorage.removeItem(questionPackPoolPreferenceStorageKey);
     }

@@ -563,12 +563,24 @@ export class QuestionPackConflictError extends Error {
   }
 }
 
-export async function deleteQuestionPack(storage: AppStorage, id: string, reviewed?: QuestionPackRecord): Promise<number> {
+export class LastSelectedPackError extends Error {}
+
+export async function deleteQuestionPack(
+  storage: AppStorage,
+  id: string,
+  reviewed?: QuestionPackRecord,
+  requiredAlternatives?: readonly string[]
+): Promise<number> {
   const expected = JSON.stringify(reviewed);
   return withQuestionPackWriteLock(async () => {
-    await storage.atomic({ stores: ["question_packs"], reads: { question_packs: [id] } }, (view) => {
+    const keys = requiredAlternatives ? [id, ...requiredAlternatives] : [id];
+    await storage.atomic({ stores: ["question_packs"], reads: { question_packs: keys } }, (view) => {
       const current = view.get("question_packs", id);
       if (expected !== undefined && JSON.stringify(current) !== expected) throw new QuestionPackConflictError(current);
+      // A different tab may have removed the last alternative since the confirmation opened.
+      if (requiredAlternatives && !requiredAlternatives.some((key) => key !== id && view.get("question_packs", key))) {
+        throw new LastSelectedPackError();
+      }
       return { operations: [{ storeName: "question_packs", type: "delete", key: id }], result: undefined };
     });
     return storage.count("question_packs");

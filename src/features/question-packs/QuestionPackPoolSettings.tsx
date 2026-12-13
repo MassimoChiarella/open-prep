@@ -94,7 +94,7 @@ export function QuestionPackPoolSettings({
   const unavailableCount = preference.selectedPackIds.filter((id) => !installedIds.has(id)).length;
   const selectedOnlyBlocked = preference.mode === "selected_only" && selectedInstalledCount === 0;
   const saveBlocked = selectedOnlyBlocked || saveStatus === "saving" ||
-    (preference.selectedPackIds.length > 0 && loadStatus === "loading");
+    (preference.selectedPackIds.length > 0 && loadStatus !== "ready");
 
   function updateMode(mode: QuestionPackPoolMode) {
     setPreference((current) => ({ ...current, mode }));
@@ -120,14 +120,18 @@ export function QuestionPackPoolSettings({
       const selectedPackIds = preference.selectedPackIds.filter((id) => installedIds.has(id));
       if (selectedPackIds.length > 0) {
         storage = storageFactory();
-        const latest = await storage.getAll("question_packs");
-        const byId = new Map(latest.map((pack) => [pack.id, pack]));
-        if (packs.some((pack) => {
-          if (!selectedIds.has(pack.id)) return false;
-          const current = byId.get(pack.id);
-          return current?.importedAt !== pack.importedAt || current.packVersion !== pack.packVersion;
-        })) {
-          setPacks(sortInstalledPacks(latest));
+        const changed = await storage.atomic({
+          stores: ["question_packs"], reads: { question_packs: selectedPackIds }
+        }, (view) => ({
+          operations: [],
+          result: packs.some((pack) => {
+            if (!selectedIds.has(pack.id)) return false;
+            const current = view.get("question_packs", pack.id);
+            return current?.importedAt !== pack.importedAt || current.packVersion !== pack.packVersion;
+          })
+        }));
+        if (changed) {
+          setPacks(sortInstalledPacks(await storage.getAll("question_packs")));
           setSaveStatus("changed");
           return;
         }
