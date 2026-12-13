@@ -11,6 +11,21 @@ import { validateAnswer } from "@/lib/validation/validateAnswer";
 afterEach(resetI18nTestState);
 
 describe("SessionSummaryView", () => {
+  it("keeps daily repeats in Daily Workout and preserves the advertised small-sample category", () => {
+    const snapshot = summarySnapshot();
+    snapshot.id = "daily-workout-test";
+    snapshot.settings = { ...snapshot.settings, questionCount: 10, categories: ["percentages", "arithmetic"], questionPackId: undefined };
+    snapshot.questionResults = [{ ...snapshot.questionResults[1], category: "percentages", tags: ["percentage_change"] }];
+    render(<SessionSummaryView snapshot={snapshot} />);
+    expect(screen.getByRole("link", { name: "Repeat Drill" })).toHaveAttribute(
+      "href", "/drills/session?count=10&source=daily_workout&repeat=daily-workout-test"
+    );
+    const practice = screen.getByRole("link", { name: "Practice Percentages" });
+    expect(new URL(practice.getAttribute("href")!, "http://localhost").searchParams.get("categories")).toBe("percentages");
+    const adjust = screen.getByRole("link", { name: "Adjust Settings" });
+    expect(new URL(adjust.getAttribute("href")!, "http://localhost").searchParams.get("categories")).toBe("percentages,arithmetic");
+  });
+
   it("marks summary guidance for pool-aware resolution without changing repeat settings", () => {
     const snapshot = summarySnapshot();
     snapshot.settings = { ...snapshot.settings, categories: ["weighted_averages"], difficulty: "advanced" };

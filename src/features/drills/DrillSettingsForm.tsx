@@ -225,6 +225,8 @@ export function DrillSettingsForm({ storageFactory = createIndexedDbAppStorage }
   useEffect(() => {
     let cancelled = false;
     let rememberedAccommodation = normalizeTimingAccommodation(undefined);
+    const params = new URLSearchParams(window.location.search);
+    const setup = params.get("setup") === "1" ? parseDrillSettingsQuery(params).settings : undefined;
     const preference = readQuestionPackPoolPreference();
     const selectedPackIds = preference.mode === "built_in_only" ? [] : preference.selectedPackIds;
 
@@ -237,7 +239,7 @@ export function DrillSettingsForm({ storageFactory = createIndexedDbAppStorage }
     void Promise.resolve().then(() => {
       if (cancelled) return;
       setFormState((current) => {
-        const next = timingAccommodationTouched.current ? current.settings : createDrillSettings({
+        const next = setup ? createFormDrillSettings(setup) : timingAccommodationTouched.current ? current.settings : createDrillSettings({
           ...current.settings,
           timingAccommodation: rememberedAccommodation
         });
@@ -267,7 +269,7 @@ export function DrillSettingsForm({ storageFactory = createIndexedDbAppStorage }
           const formSettings = savedSettings === undefined ? undefined : createFormDrillSettings(savedSettings);
           if (formSettings !== undefined) setSavedSettingsSignature(settingsDefaultsSignature(formSettings));
           setFormState((current) => {
-            const next = formSettings === undefined ? current.settings : createFormDrillSettings({
+            const next = setup || formSettings === undefined ? current.settings : createFormDrillSettings({
               ...formSettings,
               timingAccommodation: current.settings.timingAccommodation
             });

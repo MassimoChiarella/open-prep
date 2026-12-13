@@ -14,6 +14,16 @@ import { MemoryAppStorage } from "@/tests/unit/memoryAppStorage";
 afterEach(() => { resetI18nTestState(); vi.restoreAllMocks(); });
 
 describe("BenchmarkSelectionView", () => {
+  it("preserves a repeat's timing selection when launching or changing the benchmark", () => {
+    render(<BenchmarkSelectionView benchmarks={benchmarkTests} initialTimingAccommodation="time_and_a_half" />);
+    expect(screen.getByRole("link", { name: "Begin Benchmark" })).toHaveAttribute(
+      "href", "/benchmark/session?benchmark=beginner&timingAccommodation=time_and_a_half"
+    );
+    expect(screen.getByRole("link", { name: "Select Expert Benchmark" })).toHaveAttribute(
+      "href", "/benchmark?benchmark=expert-pressure&timingAccommodation=time_and_a_half"
+    );
+  });
+
   it("localizes the benchmark decision surface", async () => {
     const locale = renderWithStoredLocale(<BenchmarkSelectionView benchmarks={benchmarkTests} />, "es");
 

@@ -159,12 +159,14 @@ export function QuestionPackMarketSizingContent({
 export function QuestionPackBenchmarkSelection({
   builtInBenchmarks,
   confirmBenchmarkId,
+  initialTimingAccommodation,
   packId,
   selectedBenchmarkId,
   storageFactory = createIndexedDbAppStorage
 }: LocalPackProps & {
   builtInBenchmarks: readonly BenchmarkTest[];
   confirmBenchmarkId?: string;
+  initialTimingAccommodation?: TimingAccommodation;
   selectedBenchmarkId?: string;
 }) {
   const state = useInstalledPack(packId, "benchmark", storageFactory);
@@ -183,6 +185,7 @@ export function QuestionPackBenchmarkSelection({
       <BenchmarkSelectionView
         benchmarks={benchmarks}
         confirmBenchmarkId={confirmBenchmarkId}
+        initialTimingAccommodation={initialTimingAccommodation}
         questionPackId={directPack?.id}
         selectedBenchmarkId={selectedBenchmarkId}
       />

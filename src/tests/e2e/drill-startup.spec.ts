@@ -1,8 +1,8 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "@/tests/e2e/helpers/releaseBrowser";
 
 const drill = "/drills/session/?categories=arithmetic&tags=addition&count=1&feedbackMode=instant";
 
-test("a failed draft read stops a fresh drill until retry can save it", { tag: "@browser-smoke" }, async ({ page }) => {
+test("@release-check a failed draft read explains site storage and stops a fresh drill until retry can save it", { tag: "@browser-smoke" }, async ({ page }) => {
   await page.addInitScript(() => {
     const original = IDBDatabase.prototype.transaction;
     let fail = true;
@@ -20,6 +20,7 @@ test("a failed draft read stops a fresh drill until retry can save it", { tag: "
   const answer = page.getByRole("textbox", { name: "Answer", exact: true });
   const error = page.getByRole("alert").filter({ hasText: "Could not read saved session history" });
   await expect(error).toBeVisible();
+  await expect(error).toContainText("Allow site storage in this browser, then retry.");
   await expect(answer).toBeDisabled();
   await error.getByRole("button", { name: "Retry", exact: true }).click();
   await expect(answer).toBeEnabled();

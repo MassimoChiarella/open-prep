@@ -20,6 +20,27 @@ afterEach(() => {
 });
 
 describe("DrillSettingsForm", () => {
+  it("restores a session setup without overwriting saved defaults or the preferred timing", async () => {
+    const storage = new MemoryAppStorage();
+    await saveUserDrillSettings(storage, createDrillSettings({ difficulty: "beginner", questionCount: 12 }));
+    window.localStorage.setItem(timingAccommodationPreferenceKey, "double_time");
+    const url = window.location.href;
+    try {
+      window.history.replaceState(null, "", "/drills/?setup=1&categories=percentages&difficulty=expert&count=1&feedbackMode=retry_first&timeMode=session&totalSessionSeconds=75&timingAccommodation=time_and_a_half");
+      render(<DrillSettingsForm storageFactory={() => storage} />);
+      await waitFor(() => expect(screen.getByRole("button", { name: "Save as my defaults" })).toBeEnabled());
+      const params = searchParamsForLink("Start Selected Drill");
+      expect(Object.fromEntries(params)).toMatchObject({
+        categories: "percentages", difficulty: "expert", count: "1", feedbackMode: "retry_first",
+        timeMode: "session", totalSessionSeconds: "75", timingAccommodation: "time_and_a_half"
+      });
+      expect(storage.peekAll("user_settings")[0].settings.difficulty).toBe("beginner");
+      expect(window.localStorage.getItem(timingAccommodationPreferenceKey)).toBe("double_time");
+    } finally {
+      window.history.replaceState(null, "", url);
+    }
+  });
+
   it("previews the available fixed pack and limits the drill to its matching questions", async () => {
     const storage = new MemoryAppStorage();
     await storage.put("question_packs", {

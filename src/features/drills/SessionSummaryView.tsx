@@ -5,6 +5,7 @@ import { buttonClass } from "@/components/uiStyles";
 import { formatAnswerValue } from "@/lib/answerFormatting";
 
 import { InterviewMathScoreBreakdown } from "@/features/drills/InterviewMathScoreBreakdown";
+import { buildDailyWorkoutHref } from "@/features/drills/dailyWorkout";
 import { SessionGuidancePanel } from "@/features/drills/SessionGuidancePanel";
 import { resolveStrategyTip } from "@/features/drills/strategyTips";
 import {
@@ -41,6 +42,9 @@ export function SessionSummaryView({ newBestLabels = [], repeatAction, repeatAct
   const errorCount = score.errorBreakdown.reduce((total, item) => total + item.count, 0);
   const repeatHref = repeatAction?.href ?? buildRepeatDrillHref(snapshot);
   const repeatLabel = repeatAction?.label ?? "Repeat Drill";
+  const adjustHref = repeatAction?.href ?? (snapshot.settings.questionPackId
+    ? "/content-packs?view=installed"
+    : buildSetupHref(snapshot.settings));
   const visibleNewBestLabels =
     score.correctCount === 0 || !isStandardPersonalBestEligible(snapshot.settings.timingAccommodation)
       ? []
@@ -76,7 +80,7 @@ export function SessionSummaryView({ newBestLabels = [], repeatAction, repeatAct
               {repeatActionStatus === "loading" ? t("Loading repeat option...") : t("Repeat unavailable")}
             </button>
           )}
-          <SummaryAction href="/drills" label={t("Adjust Settings")} tone="secondary" />
+          <SummaryAction href={adjustHref} label={t("Adjust Settings")} tone="secondary" />
           <SummaryAction href="/progress" label={t("View Progress")} tone="secondary" />
         </div>
       </section>
@@ -215,7 +219,8 @@ function QuestionReviewCard({
           value={formatAnswerValue(
             result.correctValue,
             result.interviewMath?.expectedUnit ?? result.answerUnit,
-            locale
+            locale,
+            result.answerTolerance
           )}
         />
         <ReviewStat label={t("Time")} value={formatDuration(result.timeTakenSeconds)} />
@@ -321,7 +326,7 @@ function createSessionGuidance(
   const focusLabel = category === undefined ? t("Practice") : t(formatCategoryLabel(category));
 
   return {
-    recommendationHref: settings === undefined ? "/drills"
+    recommendationHref: settings === undefined ? buildSetupHref(snapshot.settings, category)
       : `/drills/session?${buildDrillSettingsQuery(settings)}&source=${sessionWeaknessSourceParam}`,
     recommendationText: weaknesses.length === 0
       ? t("Reinforce {focus}", { focus: focusLabel })
@@ -500,7 +505,18 @@ function errorTypeDescription(errorType: ErrorType): string {
   return descriptions[errorType];
 }
 
+function buildSetupHref(settings: DrillSettings, category?: SkillCategory): string {
+  const focused = category !== undefined && (settings.categories.length !== 1 || settings.categories[0] !== category)
+    ? { ...settings, categories: [category], tags: undefined }
+    : settings;
+  return `/drills?setup=1&${buildDrillSettingsQuery({ ...focused, questionPackId: undefined })}`;
+}
+
 function buildRepeatDrillHref(snapshot: SessionSummarySnapshot): string {
+  // The daily session ID is retained on saved summaries, unlike the original query string.
+  if (snapshot.id.startsWith("daily-workout-")) {
+    return `${buildDailyWorkoutHref(snapshot.settings.questionCount)}&repeat=${encodeURIComponent(snapshot.id)}`;
+  }
   const mode = snapshot.settings.interviewMathMode ? "&mode=interview" : "";
 
   return `/drills/session?${buildDrillSettingsQuery(snapshot.settings)}${mode}&repeat=${encodeURIComponent(snapshot.id)}`;

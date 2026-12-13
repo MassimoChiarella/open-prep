@@ -22,12 +22,14 @@ import { formatLabel } from "@/lib/format";
 interface BenchmarkSelectionViewProps {
   benchmarks: readonly BenchmarkTest[];
   confirmBenchmarkId?: string;
+  initialTimingAccommodation?: TimingAccommodation;
   questionPackId?: string;
   selectedBenchmarkId?: string;
 }
 
 export function BenchmarkSelectionView({
   benchmarks,
+  initialTimingAccommodation,
   questionPackId,
   selectedBenchmarkId
 }: BenchmarkSelectionViewProps) {
@@ -40,7 +42,8 @@ export function BenchmarkSelectionView({
     readRememberedTimingPreference,
     () => "standard"
   );
-  const timingAccommodation = selectedTimingAccommodation ?? rememberedTimingAccommodation;
+  const explicitTiming = selectedTimingAccommodation ?? initialTimingAccommodation;
+  const timingAccommodation = explicitTiming ?? rememberedTimingAccommodation;
   const selectedBenchmark =
     benchmarks.find((benchmark) => benchmark.id === selectedBenchmarkId) ?? benchmarks[0];
 
@@ -68,6 +71,7 @@ export function BenchmarkSelectionView({
             <BenchmarkOptionCard
               benchmark={benchmark}
               isSelected={benchmark.id === selectedBenchmark?.id}
+              timingAccommodation={explicitTiming}
               key={benchmark.id}
               questionPackId={questionPackId}
             />
@@ -109,10 +113,12 @@ export function BenchmarkSelectionView({
 function BenchmarkOptionCard({
   benchmark,
   isSelected,
+  timingAccommodation,
   questionPackId
 }: {
   benchmark: BenchmarkTest;
   isSelected: boolean;
+  timingAccommodation?: TimingAccommodation;
   questionPackId?: string;
 }) {
   const { formatDuration, formatNumber, t } = useI18n();
@@ -152,7 +158,7 @@ function BenchmarkOptionCard({
           "inline-flex min-h-11 items-center justify-center rounded-md px-4 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal focus-visible:ring-offset-2",
           isSelected ? "bg-ink text-white" : "border border-ink/30 text-ink hover:border-ink hover:bg-paper"
         ].join(" ")}
-        href={buildBenchmarkSelectionHref(benchmark.id, questionPackId)}
+        href={buildBenchmarkSelectionHref(benchmark.id, questionPackId, timingAccommodation)}
       >
         {isSelected ? t("Selected") : t("Select")}
       </Link>
