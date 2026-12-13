@@ -8,6 +8,7 @@ import { EmptyState } from "@/components/EmptyState";
 import { LoadingState } from "@/components/LoadingState";
 import { LocalSaveNotice } from "@/components/LocalSaveNotice";
 import { PageHeader } from "@/components/PageHeader";
+import { useUnsavedNavigationGuard } from "@/components/useUnsavedChangesGuard";
 import { badgeClass, buttonClass, cx, uiInputs, uiText } from "@/components/uiStyles";
 import { arePrepProfileFirmsWithinLimit, loadPracticeAttempts, loadPrepProfile, prepProfileFirmsLimitMessage, savePrepProfile } from "@/features/case-practice/practiceRecords";
 import { useI18n } from "@/features/i18n/I18nProvider";
@@ -38,7 +39,7 @@ interface ProfileDraft {
   experienceLevel: PrepExperienceLevel;
   interviewDate: string;
   targetFirms: string;
-  weeklySessions: number;
+  weeklySessions: number | "";
 }
 
 type LoadState =
@@ -67,6 +68,11 @@ export function PrepPlanView({
 } = {}) {
   const { t } = useI18n();
   const [draft, setDraft] = useState<ProfileDraft>(defaultDraft);
+  const [savedDraft, setSavedDraft] = useState(defaultDraft);
+  useUnsavedNavigationGuard({
+    isDirty: (Object.keys(draft) as Array<keyof ProfileDraft>).some((key) => draft[key] !== savedDraft[key]),
+    message: t("Discard this draft? Your unsaved changes will be lost.")
+  });
   const [hasSavedProfile, setHasSavedProfile] = useState(false);
   const reviewedProfile = useRef<PrepProfileRecord>();
   const [loadState, setLoadState] = useState<LoadState>({ status: "loading" });
@@ -139,7 +145,9 @@ export function PrepPlanView({
           ]);
           if (controller.signal.aborted) return;
           reviewedProfile.current = profile;
-          setDraft(profile === undefined ? defaultDraft : toDraft(profile));
+          const loaded = profile === undefined ? defaultDraft : toDraft(profile);
+          setDraft(loaded);
+          setSavedDraft(loaded);
           setHasSavedProfile(profile !== undefined);
           setLoadState({ attempts: summarizeOrderedAttempts(attempts), progress, status: "ready", today: localDateKey(now) });
         } catch {
@@ -161,7 +169,7 @@ export function PrepPlanView({
     };
   }, [storageFactory]);
 
-  const profile = useMemo(() => toPlanProfile(draft), [draft]);
+  const profile = useMemo(() => toPlanProfile(draft, savedDraft), [draft, savedDraft]);
   const { experienceLevel, interviewDate, weeklySessions } = profile;
   const firmsTooLong = draft.targetFirms.length > maxStoredStringLength || !arePrepProfileFirmsWithinLimit(profile.targetFirms);
   const roadmap = useMemo(
@@ -180,7 +188,7 @@ export function PrepPlanView({
 
   async function handleSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (saveInFlight.current || firmsTooLong) return;
+    if (saveInFlight.current || firmsTooLong || !event.currentTarget.checkValidity()) return;
     saveInFlight.current = true;
     const revision = lifecycleRevision.current;
     setSaveStatus("saving");
@@ -196,7 +204,9 @@ export function PrepPlanView({
 
       if (!mounted.current || revision !== lifecycleRevision.current) return;
       reviewedProfile.current = saved;
-      setDraft(toDraft(saved));
+      const savedValues = toDraft(saved);
+      setDraft(savedValues);
+      setSavedDraft(savedValues);
       setHasSavedProfile(true);
       setSaveStatus("saved");
     } catch (error) {
@@ -317,7 +327,7 @@ export function PrepPlanView({
                       const value = event.currentTarget.valueAsNumber;
                       setDraft((current) => ({
                         ...current,
-                        weeklySessions: Number.isNaN(value) ? minimumWeeklySessions : value
+                        weeklySessions: Number.isNaN(value) ? "" : value
                       }));
                       setSaveStatus("idle");
                     }}
@@ -507,12 +517,12 @@ function toDraft(profile: PrepProfileRecord): ProfileDraft {
   };
 }
 
-function toPlanProfile(draft: ProfileDraft): PrepPlanProfile {
+function toPlanProfile(draft: ProfileDraft, savedDraft: ProfileDraft): PrepPlanProfile {
   return {
     experienceLevel: draft.experienceLevel,
     interviewDate: draft.interviewDate || undefined,
     targetFirms: normalizeFirms(draft.targetFirms),
-    weeklySessions: draft.weeklySessions
+    weeklySessions: draft.weeklySessions === "" ? savedDraft.weeklySessions || minimumWeeklySessions : draft.weeklySessions
   };
 }
 

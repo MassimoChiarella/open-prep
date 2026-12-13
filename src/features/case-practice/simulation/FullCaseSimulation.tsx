@@ -73,6 +73,17 @@ export function FullCaseSimulation(props: FullCaseSimulationProps) {
   return <FullCaseSession key={JSON.stringify(simulation)} {...props} simulation={simulation} />;
 }
 
+function elapsedAt(timer: { elapsed: number; since: number }, now: number): number {
+  return Math.min(Number.MAX_SAFE_INTEGER, timer.elapsed + (timer.since === 0 ? 0 : Math.max(0, now - timer.since)));
+}
+
+function restoreActiveTime(draft: FullCaseDraftRecord) {
+  // Legacy drafts can account for time up to their last save, never the offline gap.
+  const elapsed = draft.activeMilliseconds ??
+    Math.max(0, Date.parse(draft.completedAt ?? draft.updatedAt) - Date.parse(draft.startedAt));
+  return { elapsed, since: draft.completedAt === undefined && !document.hidden ? Date.now() : 0 };
+}
+
 function FullCaseSession({
   backHref = "/case-practice",
   simulation: initialSimulation = brightCartFullCase,
@@ -114,6 +125,19 @@ function FullCaseSession({
   const pendingDraftSnapshot = useRef<FullCaseDraftRecord | undefined>(undefined);
   const flushDraftWriteRef = useRef<() => Promise<void>>(async () => undefined);
   const startedAtRef = useRef(0);
+  const activeTime = useRef({ elapsed: 0, since: 0 });
+
+  useEffect(() => {
+    function updateVisibility() {
+      if (startedAtRef.current === 0 || result !== undefined) return;
+      const now = Date.now();
+      const elapsed = elapsedAt(activeTime.current, now);
+      activeTime.current = { elapsed, since: document.hidden ? 0 : now };
+    }
+    document.addEventListener("visibilitychange", updateVisibility);
+    return () => document.removeEventListener("visibilitychange", updateVisibility);
+  }, [result]);
+
   const nextQuestionNumberRef = useRef((simulation.questioning?.minimumQuestions ?? 0) + 1);
   const calculationQuestion = getFullCaseCalculationQuestion(simulation);
   const currentStage = stages[stage];
@@ -210,6 +234,7 @@ function FullCaseSession({
     id: fullCaseDraftId(simulation.id), kind: "full_case_draft", simulationId: simulation.id,
     contentKey: contentKey!, updatedAt: new Date().toISOString(),
     startedAt: new Date(startedAtRef.current || Date.now()).toISOString(),
+    activeMilliseconds: elapsedAt(activeTime.current, Date.now()),
     ...(completedAt === undefined ? {} : { completedAt }), locale: attemptLocale, stage,
     questions: questions.map(({ id, text }) => ({ id, text })), includeQuestionRanking,
     hypothesisId, branchIds, calculationInput, ideaIds, priorityIdeaIds, synthesis
@@ -253,6 +278,10 @@ function FullCaseSession({
 
   async function discardDraft(): Promise<void> {
     if (draftDeleting) return;
+    // Opting out leaves the current editor intact. An unopened draft has no other copy.
+    if (!draftEnabled && !window.confirm(t('Delete "{title}" from this browser?', {
+      title: `${t("Local case draft")} — ${simulation.title}`
+    }))) return;
     draftFocusReturn.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setDraftDeleting(true);
     setDraftEnabled(false);
@@ -295,6 +324,7 @@ function FullCaseSession({
     setIdeaIds(draft.ideaIds); setPriorityIdeaIds(draft.priorityIdeaIds); setSynthesis(draft.synthesis);
     setAttemptLocale(draft.locale);
     startedAtRef.current = Date.parse(draft.startedAt);
+    activeTime.current = restoreActiveTime(draft);
     nextQuestionNumberRef.current = Math.max(0, ...draft.questions.map((question) => Number(question.id.split("-").at(-1)) || 0)) + 1;
     setPendingDraft(undefined); setDraftEnabled(true);
     setResumeFocusRequest((current) => current + 1);
@@ -348,7 +378,9 @@ function FullCaseSession({
   }, [draftDeleting]);
 
   function markStarted(): void {
-    startedAtRef.current ||= Date.now();
+    if (startedAtRef.current !== 0) return;
+    startedAtRef.current = Date.now();
+    activeTime.current = { elapsed: 0, since: document.hidden ? 0 : startedAtRef.current };
   }
 
   function toggleBranch(branchId: string): void {
@@ -469,6 +501,7 @@ function FullCaseSession({
       synthesis
     }, attemptLocale);
     if (score === undefined) return;
+    activeTime.current = { elapsed: elapsedAt(activeTime.current, completedAt.getTime()), since: 0 };
     setResult(score);
     cancelScheduledDraftWrite();
     if (draftEnabled && contentKey !== undefined) {
@@ -487,10 +520,7 @@ function FullCaseSession({
           completedAt: completedAt.toISOString(),
           score: score.totalScore,
           maxScore: score.maxScore,
-          durationSeconds: Math.max(
-            1,
-            Math.round((completedAt.getTime() - (startedAtRef.current || completedAt.getTime())) / 1_000)
-          )
+          durationSeconds: Math.max(1, Math.round(activeTime.current.elapsed / 1_000))
     });
   }
 
@@ -514,6 +544,7 @@ function FullCaseSession({
     setAttemptLocale(locale);
     nextQuestionNumberRef.current = (simulation.questioning?.minimumQuestions ?? 0) + 1;
     startedAtRef.current = 0;
+    activeTime.current = { elapsed: 0, since: 0 };
   }
 
   function canContinueStage(stageIndex: number): boolean {

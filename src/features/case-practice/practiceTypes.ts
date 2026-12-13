@@ -53,6 +53,8 @@ export interface FullCaseDraftRecord {
   contentKey: string;
   updatedAt: string;
   startedAt: string;
+  /** Foreground time through the last checkpoint. Absent on legacy drafts. */
+  activeMilliseconds?: number;
   completedAt?: string;
   locale: string;
   stage: number;

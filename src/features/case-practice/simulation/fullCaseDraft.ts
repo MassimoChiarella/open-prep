@@ -25,6 +25,7 @@ export function isFullCaseDraftRecord(value: unknown): value is FullCaseDraftRec
   return value.kind === "full_case_draft" && text(value.simulationId, fullCaseDraftIdentifierMaxLength) &&
     value.id === fullCaseDraftId(value.simulationId) && typeof value.contentKey === "string" && /^[a-f0-9]{64}$/.test(value.contentKey) &&
     date(value.updatedAt) && date(value.startedAt) && (value.completedAt === undefined || date(value.completedAt)) &&
+    (value.activeMilliseconds === undefined || (Number.isSafeInteger(value.activeMilliseconds) && Number(value.activeMilliseconds) >= 0)) &&
     text(value.locale, 30) && isLocale(value.locale) && Number.isInteger(value.stage) && Number(value.stage) >= 0 && Number(value.stage) < 5 &&
     typeof value.includeQuestionRanking === "boolean" && typeof value.hypothesisId === "string" && value.hypothesisId.length <= 200 &&
     strings(value.branchIds) && strings(value.ideaIds) && strings(value.priorityIdeaIds) &&

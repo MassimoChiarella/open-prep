@@ -93,6 +93,8 @@ export function FitPracticeView({
   const storyChanges = useRef(new Map<string, FitStoryRecord | undefined>());
   const storyTokens = useRef(new Map<string, DrillSessionWriteToken>());
   const editingStoryToken = useRef<DrillSessionWriteToken>(undefined);
+  const editTrigger = useRef<HTMLButtonElement | null>(null);
+  const startButton = useRef<HTMLButtonElement>(null);
 
   const savedStory = stories.find((story) => story.id === requestedStoryId) ?? stories[0];
   const selectedStoryId = requestedStoryId === unsavedStoryId ? unsavedStoryId : savedStory?.id ?? "";
@@ -241,9 +243,10 @@ export function FitPracticeView({
     setUnsavedStory({ ...draft });
     setSelectedStoryId(unsavedStoryId);
     setSelectedPromptId(firstPromptId(prompts, draft.competency));
-    setEditingStoryId(undefined);
+    // The rehearsal uses a snapshot. Keep the editor's identity and revision for Update Story.
     setStoryStatus("idle");
     resetRehearsal();
+    window.requestAnimationFrame(() => revealControl(startButton.current));
   }
 
   function handleStoryChange(update: Partial<FitStoryDraft>): void {
@@ -261,10 +264,12 @@ export function FitPracticeView({
     });
   }
 
-  function editStory(story: FitStoryRecord) {
+  function editStory(story: FitStoryRecord, trigger: HTMLButtonElement) {
     if (storyChanged && !window.confirm(discardMessage)) return;
     if (unsavedStory !== undefined) cancelStoryDraft();
+    editTrigger.current = trigger;
     setEditingStoryId(story.id);
+    window.requestAnimationFrame(() => revealControl(document.getElementById("fit-story-title")));
     editingStoryToken.current = storyTokens.current.get(story.id);
     setDraft({
       competency: story.competency,
@@ -277,6 +282,13 @@ export function FitPracticeView({
     });
     setValidationErrors({});
     setStoryStatus("idle");
+  }
+
+  function cancelEditing() {
+    if (selectedStoryId === unsavedStoryId && !canReplaceReview()) return;
+    const trigger = editingStoryId === undefined ? null : editTrigger.current;
+    cancelStoryDraft();
+    window.requestAnimationFrame(() => revealControl(trigger ?? document.getElementById("fit-story-title")));
   }
 
   function cancelStoryDraft() {
@@ -325,7 +337,7 @@ export function FitPracticeView({
     }
   }
 
-  function chooseStory(storyId: string) {
+  function chooseStory(storyId: string, revealStart = false) {
     if (storyLocked || !canReplaceReview()) return;
     const story = storyId === unsavedStoryId
       ? unsavedStory
@@ -334,6 +346,7 @@ export function FitPracticeView({
     setSelectedStoryId(storyId);
     setSelectedPromptId(story === undefined ? "" : firstPromptId(prompts, story.competency));
     resetRehearsal();
+    if (revealStart) window.requestAnimationFrame(() => revealControl(startButton.current));
   }
 
   function choosePrompt(promptId: string) {
@@ -441,7 +454,7 @@ export function FitPracticeView({
           editing={editingStoryId !== undefined}
           ephemeral={unsavedStory !== undefined}
           errors={validationErrors}
-          onCancel={() => { if (selectedStoryId !== unsavedStoryId || canReplaceReview()) cancelStoryDraft(); }}
+          onCancel={cancelEditing}
           onChange={handleStoryChange}
           onRehearseWithoutSaving={rehearseWithoutSaving}
           onSubmit={handleSaveStory}
@@ -470,10 +483,10 @@ export function FitPracticeView({
                       <h4 className="mt-2 font-semibold text-ink [overflow-wrap:anywhere]" dir="auto">{story.title}</h4>
                     </div>
                     <div className="flex flex-wrap gap-2">
-                      <button className={buttonClass("secondary", "px-3")} disabled={storyLocked} onClick={() => editStory(story)} type="button">
+                      <button className={buttonClass("secondary", "px-3")} disabled={storyLocked} onClick={(event) => editStory(story, event.currentTarget)} type="button">
                         {t("Edit")}
                       </button>
-                      <button className={buttonClass("secondary", "px-3")} disabled={storyLocked} onClick={() => chooseStory(story.id)} type="button">
+                      <button className={buttonClass("secondary", "px-3")} disabled={storyLocked} onClick={() => chooseStory(story.id, true)} type="button">
                         {t("Rehearse")}
                       </button>
                       <button className={buttonClass("danger", "px-3")} disabled={storyLocked} onClick={() => void removeStory(story)} type="button">
@@ -605,7 +618,7 @@ export function FitPracticeView({
               {t("Finish Rehearsal")}
             </button>
           ) : (
-            <button className={buttonClass("primary")} disabled={saving || selectedPrompt === undefined} onClick={() => { if (canReplaceReview()) startRehearsal(); }} type="button">
+            <button ref={startButton} className={buttonClass("primary")} disabled={saving || selectedPrompt === undefined} onClick={() => { if (canReplaceReview()) startRehearsal(); }} type="button">
               {phase === "idle" ? t("Start Rehearsal") : t("Rehearse Again")}
             </button>
           )}
@@ -684,6 +697,11 @@ function ActiveTimingStatus({
           })}
     </p>
   );
+}
+
+function revealControl(control: HTMLElement | null) {
+  control?.focus({ preventScroll: true });
+  control?.scrollIntoView?.({ block: "center" });
 }
 
 function StoryForm({

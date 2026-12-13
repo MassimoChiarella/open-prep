@@ -4,6 +4,7 @@ import { useMemo, useRef, useState } from "react";
 
 import { LocalSaveNotice } from "@/components/LocalSaveNotice";
 import { PageHeader } from "@/components/PageHeader";
+import { useUnsavedNavigationGuard } from "@/components/useUnsavedChangesGuard";
 import { badgeClass, buttonClass, cx, uiInputs, uiText } from "@/components/uiStyles";
 import { brainstormingPrompts } from "@/data/casePractice/brainstormingPrompts";
 import {
@@ -35,6 +36,10 @@ export function BrainstormingDrill({
   const [note, setNote] = useState("");
   const [score, setScore] = useState<BrainstormingScore>();
   const { saveState: saveStatus, saveAttempt, retrySave, resetSave } = usePracticeAttemptSave(storageFactory);
+  const discardMessage = t("Discard this draft? Your unsaved changes will be lost.");
+  // Reflections stay on this page even after the score is saved.
+  const isDirty = note !== "" || (saveStatus !== "saved" && selectedIdeaIds.length > 0);
+  useUnsavedNavigationGuard({ isDirty, message: discardMessage });
   const startedAt = useRef<number>();
   const prompt = useMemo(
     () => prompts.find((candidate) => candidate.id === promptId) ?? prompts[0],
@@ -49,6 +54,7 @@ export function BrainstormingDrill({
   const prioritiesComplete = priorityIdeaIds.length === prompt.priorityLimit;
 
   function reset(nextPromptId = prompt.id) {
+    if (isDirty && !window.confirm(discardMessage)) return;
     setPromptId(nextPromptId);
     setSelectedIdeaIds([]);
     setPriorityIdeaIds([]);

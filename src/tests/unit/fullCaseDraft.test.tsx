@@ -89,10 +89,46 @@ describe("full-case private drafts", () => {
     await waitFor(() => expect(document.getElementById(stage === 0 ? "questioning-stage-heading" : "structure-stage-heading")).toHaveFocus());
   });
 
+  it("retains the saved draft if discard is cancelled, including the original responses", async () => {
+    const storage = new MemoryAppStorage();
+    const saved = await draft();
+    await storage.put("practice_records", saved);
+    const before = await storage.get("practice_records", saved.id);
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    render(<FullCaseSimulation storageFactory={() => storage} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Discard draft" }));
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining(brightCartFullCase.title));
+    expect(await storage.get("practice_records", saved.id)).toEqual(before);
+    expect(screen.getByRole("button", { name: "Resume draft" })).toBeEnabled();
+  });
+
+  it("carries forward active time without counting the time away or a hidden tab", async () => {
+    const storage = new MemoryAppStorage();
+    const saved = await draft();
+    await storage.put("practice_records", saved);
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.parse(saved.updatedAt) + 2 * 86_400_000);
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+    render(<FullCaseSimulation storageFactory={() => storage} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Resume draft" }));
+    await screen.findByDisplayValue(saved.questions[0].text);
+    clock.mockReturnValue(Date.now() + 5_000);
+    hidden.mockReturnValue(true);
+    fireEvent(document, new Event("visibilitychange"));
+    clock.mockReturnValue(Date.now() + 86_400_000);
+    hidden.mockReturnValue(false);
+    fireEvent(document, new Event("visibilitychange"));
+    clock.mockReturnValue(Date.now() + 2_000);
+    fireEvent.change(screen.getByRole("textbox", { name: "Question 1" }), { target: { value: "Changed after resuming?" } });
+    await waitFor(async () => expect(await storage.get("practice_records", saved.id)).toMatchObject({
+      startedAt: new Date(saved.startedAt).toISOString(), activeMilliseconds: 67_000
+    }));
+  });
+
   it("returns focus to the retry after failed deletion and to opt-in after successful discard", async () => {
     const storage = new MemoryAppStorage();
     await storage.put("practice_records", await draft());
     render(<FullCaseSimulation storageFactory={() => storage} />);
+    vi.spyOn(window, "confirm").mockReturnValue(true);
     const discard = await screen.findByRole("button", { name: "Discard draft" });
     vi.spyOn(draftPersistence, "writeFullCaseDraft").mockRejectedValueOnce(new Error("Temporary storage failure"));
     discard.focus();
@@ -109,6 +145,7 @@ describe("full-case private drafts", () => {
     const saved = await draft();
     await storage.put("practice_records", saved);
     render(<FullCaseSimulation storageFactory={() => storage} />);
+    vi.spyOn(window, "confirm").mockReturnValue(true);
     const resumeButton = await screen.findByRole("button", { name: "Resume draft" });
     if (resume) {
       fireEvent.click(resumeButton);
@@ -132,6 +169,7 @@ describe("full-case private drafts", () => {
   });
 
   it("allows a failed private-draft deletion to be retried", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
     const storage = new MemoryAppStorage();
     const saved = await draft();
     await storage.put("practice_records", saved);
@@ -147,6 +185,9 @@ describe("full-case private drafts", () => {
   it("validates bounded drafts against current content and excludes them from completed activity", async () => {
     const saved = await draft();
     expect(isFullCaseDraftRecord(saved)).toBe(true);
+    for (const activeMilliseconds of [-1, 0.1, NaN, Infinity, "1000"]) {
+      expect(isFullCaseDraftRecord({ ...saved, activeMilliseconds })).toBe(false);
+    }
     expect(canResumeFullCaseDraft(saved, brightCartFullCase, saved.contentKey)).toBe(true);
     expect(canResumeFullCaseDraft(saved, brightCartFullCase, "a".repeat(64))).toBe(false);
     expect(canResumeFullCaseDraft({ ...saved, branchIds: ["unknown"] }, brightCartFullCase, saved.contentKey)).toBe(false);
@@ -177,6 +218,7 @@ describe("full-case private drafts", () => {
   });
 
   it("requires discard when content changes and removes the stored private text", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
     const storage = new MemoryAppStorage();
     const saved = await draft();
     await storage.put("practice_records", saved);

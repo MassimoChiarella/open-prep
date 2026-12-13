@@ -12,6 +12,24 @@ import { MemoryAppStorage } from "@/tests/unit/memoryAppStorage";
 afterEach(() => window.localStorage.removeItem(questionPackPoolPreferenceStorageKey));
 
 describe("PrepPlanView", () => {
+  it("permits a blank weekly target while editing, requires a valid value and clears the guard after save", async () => {
+    const storage = new MemoryAppStorage();
+    render(<PrepPlanView storageFactory={() => storage} />);
+    const weekly = await screen.findByRole("spinbutton", { name: "Practice sessions per week" });
+    const unload = () => window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+    expect(unload()).toBe(true);
+    fireEvent.change(weekly, { target: { value: "" } });
+    expect(weekly).toHaveValue(null);
+    expect(unload()).toBe(false);
+    fireEvent.submit(weekly.closest("form")!);
+    expect(storage.peekAll("practice_records")).toHaveLength(0);
+    fireEvent.change(weekly, { target: { value: "2" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save Profile" }));
+    await screen.findByText("Your preparation profile and weekly target are saved.");
+    expect(await storage.get("practice_records", "prep-profile")).toMatchObject({ weeklySessions: 2 });
+    expect(unload()).toBe(true);
+  });
+
   it("lists only the chosen exhibits and keeps profile edits when the pool changes in another tab", async () => {
     const storage = new MemoryAppStorage();
     await storage.put("question_packs", {

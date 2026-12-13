@@ -16,6 +16,46 @@ import { MemoryAppStorage } from "@/tests/unit/memoryAppStorage";
 afterEach(() => vi.restoreAllMocks());
 
 describe("completed practice save recovery", () => {
+  it.each(["questioning", "brainstorming"])("keeps %s text on a cancelled prompt switch and guards navigation", (module) => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    const isQuestions = module === "questioning";
+    render(isQuestions ? <QuestioningPractice /> : <BrainstormingDrill />);
+    const prompts = screen.getByRole<HTMLSelectElement>("combobox", { name: isQuestions ? "Practice case" : "Prompt" });
+    const field = screen.getAllByRole("textbox")[0];
+    const original = prompts.value;
+    const unload = () => window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+    expect(unload()).toBe(true);
+    fireEvent.change(field, { target: { value: "What explains the decline?" } });
+    expect(unload()).toBe(false);
+    const change = () => fireEvent.change(prompts, { target: { value: prompts.options[1].value } });
+    change();
+    expect(prompts).toHaveValue(original);
+    expect(field).toHaveValue("What explains the decline?");
+    confirm.mockReturnValue(true);
+    change();
+    expect(prompts).not.toHaveValue(original);
+    expect(screen.getAllByRole("textbox")[0]).toHaveValue("");
+    expect(unload()).toBe(true);
+  });
+
+  it("commits one knowledge check until the answer changes", async () => {
+    const storage = new MemoryAppStorage();
+    render(<ConceptLessonsView lessons={conceptLessons} storageFactory={() => storage} />);
+    const answers = screen.getAllByRole("radio");
+    fireEvent.click(answers[0]);
+    const submit = screen.getByRole("button", { name: "Check Answer" });
+    fireEvent.click(submit);
+    await screen.findByText("This knowledge check was saved on this device.");
+    expect(submit).toBeDisabled();
+    fireEvent.submit(submit.closest("form")!);
+    expect(storage.peekAll("practice_records")).toHaveLength(1);
+    fireEvent.click(answers[1]);
+    expect(submit).toBeEnabled();
+    fireEvent.click(submit);
+    await screen.findByText("This knowledge check was saved on this device.");
+    expect(storage.peekAll("practice_records")).toHaveLength(2);
+  });
+
   it("keeps a rejected check and its original lesson available after navigation", async () => {
     const storage = new MemoryAppStorage();
     let release!: () => void;

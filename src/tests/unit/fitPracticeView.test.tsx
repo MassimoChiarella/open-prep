@@ -366,6 +366,29 @@ describe("FitPracticeView", () => {
     expect(storage.peekAll("practice_records")).toEqual([]);
   });
 
+  it("returns focus on cancel and updates the same story after an unsaved rehearsal", async () => {
+    const storage = new MemoryAppStorage();
+    await seedStory(storage);
+    const { id } = storage.peekAll("practice_records")[0];
+    render(<FitPracticeView storageFactory={() => storage} />);
+    const edit = await screen.findByRole("button", { name: "Edit" });
+    fireEvent.click(edit);
+    const title = screen.getByLabelText("Story title");
+    await waitFor(() => expect(title).toHaveFocus());
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(edit).toHaveFocus());
+    fireEvent.click(edit);
+    fireEvent.change(title, { target: { value: "Rehearsed story" } });
+    fireEvent.click(screen.getByRole("button", { name: "Rehearse Without Saving" }));
+    const start = screen.getByRole("button", { name: "Start Rehearsal" });
+    await waitFor(() => expect(start).toHaveFocus());
+    fireEvent.click(start);
+    fireEvent.click(screen.getByRole("button", { name: "Finish Rehearsal" }));
+    fireEvent.click(screen.getByRole("button", { name: "Update Story" }));
+    await screen.findByText("Story saved");
+    expect(storage.peekAll("practice_records")).toEqual([expect.objectContaining({ id, title: "Rehearsed story" })]);
+  });
+
   it("preserves saved story creation, editing, and deletion", async () => {
     const storage = new MemoryAppStorage();
     vi.spyOn(window, "confirm").mockReturnValue(true);

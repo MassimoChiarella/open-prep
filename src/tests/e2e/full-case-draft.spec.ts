@@ -113,7 +113,13 @@ test("a private full-case draft opts in, resumes its stage, and is discarded", {
   await expect(questions.first()).toHaveValue(firstQuestion);
 
   await page.reload();
-  await page.getByRole("button", { name: "Discard draft" }).click();
+  const discard = page.getByRole("button", { name: "Discard draft" });
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await discard.click();
+  await expect(page.getByRole("button", { name: "Resume draft" })).toBeEnabled();
+  expect(await readPracticeRecords(page)).toHaveLength(1);
+  page.once("dialog", (dialog) => dialog.accept());
+  await discard.click();
   await expect.poll(() => readPracticeRecords(page)).toEqual([]);
   await expect(optIn).not.toBeChecked();
   await expect(page.getByRole("button", { name: "Resume draft" })).toHaveCount(0);

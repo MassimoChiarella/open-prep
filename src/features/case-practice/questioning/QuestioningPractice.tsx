@@ -5,6 +5,7 @@ import { type FormEvent, useEffect, useRef, useState } from "react";
 import { ArrowIcon } from "@/components/ArrowIcon";
 import { LocalSaveNotice } from "@/components/LocalSaveNotice";
 import { PageHeader } from "@/components/PageHeader";
+import { useUnsavedNavigationGuard } from "@/components/useUnsavedChangesGuard";
 import { badgeClass, buttonClass, cx, uiInputs, uiText } from "@/components/uiStyles";
 import { questioningPrompts } from "@/data/casePractice/questioningPrompts";
 import { usePracticeAttemptSave } from "@/features/case-practice/usePracticeAttemptSave";
@@ -42,6 +43,9 @@ export function QuestioningPractice({
   const startedAt = useRef(0);
   const nextQuestionNumber = useRef((prompts[0]?.minimumQuestions ?? 0) + 1);
   const prompt = prompts[promptIndex] ?? prompts[0];
+  const discardMessage = t("Discard this draft? Your unsaved changes will be lost.");
+  const isDirty = saveState !== "saved" && (includeRanking || questions.some((question) => question.text !== ""));
+  useUnsavedNavigationGuard({ isDirty, message: discardMessage });
   const promptHeading = usePracticeHeading(result === null ? prompt?.id ?? null : null);
 
   useEffect(() => {
@@ -63,7 +67,7 @@ export function QuestioningPractice({
 
   function startPrompt(nextIndex: number) {
     const nextPrompt = prompts[nextIndex] ?? prompts[0];
-    if (nextPrompt === undefined) return;
+    if (nextPrompt === undefined || (isDirty && !window.confirm(discardMessage))) return;
     setPromptIndex(nextIndex);
     setQuestions(initialQuestions(nextPrompt));
     setIncludeRanking(false);

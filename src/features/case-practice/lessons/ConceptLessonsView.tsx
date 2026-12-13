@@ -145,7 +145,7 @@ export function ConceptLessonsView({
   }
 
   async function submitCheck() {
-    if (activeLesson === undefined || answerId === undefined || saveStatus === "saving" || saveStatus === "error") {
+    if (activeLesson === undefined || answerId === undefined || check !== undefined) {
       return;
     }
 
@@ -370,10 +370,10 @@ export function ConceptLessonsView({
 
             <button
               className={buttonClass("primary")}
-              disabled={answerId === undefined || saveStatus === "saving" || saveStatus === "error"}
+              disabled={answerId === undefined || check !== undefined}
               type="submit"
             >
-              {saveStatus === "saving" ? t("Saving...") : result === undefined ? t("Check Answer") : t("Check Again")}
+              {saveStatus === "saving" ? t("Saving...") : saveStatus === "saved" ? t("Saved on this device") : t("Check Answer")}
             </button>
 
             {check?.status === "error" ? (
