@@ -16,6 +16,23 @@ describe("AppNav", () => {
 
   afterEach(() => vi.restoreAllMocks());
 
+  it("dismisses More on Escape, focus departure and outside pointers", () => {
+    render(<><AppNav /><button>Outside</button></>);
+    const summary = screen.getByLabelText("More destinations");
+    const menu = summary.closest("details")!;
+    const outside = screen.getByRole("button", { name: "Outside" });
+    menu.open = true;
+    fireEvent.keyDown(summary, { key: "Escape" });
+    expect(menu.open).toBe(false);
+    expect(summary).toHaveFocus();
+    menu.open = true;
+    outside.focus();
+    expect(menu.open).toBe(false);
+    menu.open = true;
+    fireEvent.pointerDown(outside);
+    expect(menu.open).toBe(false);
+  });
+
   it("exposes Content Packs in desktop navigation and mobile More", () => {
     render(<AppNav />);
 

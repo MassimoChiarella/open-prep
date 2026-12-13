@@ -2,6 +2,20 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Container dimensions in rem also respond to text-only enlargement. */
+.app-nav {
+  container-type: inline-size;
+}
+
+@container (width < 67rem) {
+  .app-nav .nav-wide { display: none; }
+  .app-nav .nav-compact { display: grid; }
+}
+
+@container (width < 18rem) {
+  .app-nav .nav-compact { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
 :root {
   --color-chart-1: 60 66 62;
   --color-chart-2: 116 71 50;

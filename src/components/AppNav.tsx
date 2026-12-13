@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect, useRef } from "react";
 
 import { confirmFocusedTaskExit } from "@/components/confirmFocusedTaskExit";
 import { useI18n } from "@/features/i18n/I18nProvider";
@@ -34,6 +35,34 @@ const focusedTaskRoutes = [
 export function AppNav() {
   const { t } = useI18n();
   const pathname = usePathname();
+  const more = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    function closeOutside(event: Event) {
+      const menu = more.current;
+      if (menu?.open && event.target instanceof Node && !menu.contains(event.target)) menu.open = false;
+    }
+    function closeOnEscape(event: KeyboardEvent) {
+      const menu = more.current;
+      if (event.key !== "Escape" || !menu?.open) return;
+      event.preventDefault();
+      menu.open = false;
+      menu.querySelector("summary")?.focus();
+    }
+    function closeWhenHidden() {
+      const menu = more.current;
+      if (menu?.open && !menu.getClientRects().length) menu.open = false;
+    }
+    document.addEventListener("pointerdown", closeOutside, true);
+    document.addEventListener("focusin", closeOutside);
+    document.addEventListener("keydown", closeOnEscape);
+    window.addEventListener("resize", closeWhenHidden);
+    return () => {
+      document.removeEventListener("pointerdown", closeOutside, true);
+      document.removeEventListener("focusin", closeOutside);
+      document.removeEventListener("keydown", closeOnEscape);
+      window.removeEventListener("resize", closeWhenHidden);
+    };
+  }, []);
   const activeItem = navItems.find((item) => isActive(pathname, item.href));
   const focusedTask = focusedTaskRoutes.find(
     (route) => pathname === route.path || pathname.startsWith(`${route.path}/`)
@@ -69,14 +98,14 @@ export function AppNav() {
     : `${t("More destinations")}: ${t(activeMobileMoreItem.label)}`;
 
   return (
-    <nav aria-label={t("Primary navigation")} data-testid="primary-navigation">
-      <div className="grid grid-cols-4 gap-1 border-t border-ink/10 py-1 xl:hidden">
+    <nav aria-label={t("Primary navigation")} className="app-nav" data-testid="primary-navigation">
+      <div className="nav-compact grid grid-cols-4 gap-1 border-t border-ink/10 py-1 xl:hidden">
         {mobilePrimaryItems.map((item) => (
           <NavLink href={item.href} key={item.href} pathname={pathname} compact>
             {t(item.label)}
           </NavLink>
         ))}
-        <details className="group relative" key={pathname}>
+        <details className="group relative" key={pathname} ref={more}>
           <summary
             aria-label={mobileMoreAriaLabel}
             className={[
@@ -86,7 +115,7 @@ export function AppNav() {
                 : "border-transparent bg-transparent text-ink/70 hover:bg-mint/45 hover:text-ink"
             ].join(" ")}
           >
-            <span>{t("More")}</span>
+            <span className="min-w-0 [overflow-wrap:anywhere]">{t("More")}</span>
           </summary>
           <div className="absolute end-0 z-50 mt-2 grid w-[min(20rem,calc(100vw-2rem))] grid-cols-2 gap-1 border border-ink/15 bg-white p-2">
             {mobileMoreItems.map((item) => (
@@ -98,7 +127,7 @@ export function AppNav() {
         </details>
       </div>
 
-      <div className="hidden gap-1 border-t border-ink/10 py-2 xl:grid xl:grid-cols-10">
+      <div className="nav-wide hidden gap-1 border-t border-ink/10 py-2 xl:grid xl:grid-cols-10">
         {navItems.map((item) => (
           <NavLink href={item.href} key={item.href} pathname={pathname}>
             {t(item.label)}
@@ -133,7 +162,7 @@ function NavLink({
       ].join(" ")}
       href={href}
     >
-      <span className="leading-tight">{children}</span>
+      <span className="min-w-0 leading-tight [overflow-wrap:anywhere]">{children}</span>
     </Link>
   );
 }
