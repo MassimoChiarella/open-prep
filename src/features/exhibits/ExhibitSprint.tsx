@@ -406,6 +406,10 @@ export function ExhibitSprint({
     );
   }
 
+  const timerText = secondsRemaining === null
+    ? t("No automatic expiry")
+    : t("{duration} remaining", { duration: formatTime(secondsRemaining, formatNumber) });
+  const timerColor = secondsRemaining !== null && secondsRemaining <= 10 ? "bg-coral/10 text-coral" : "bg-paper text-ink";
   return item === undefined ? null : (
     <section className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5" data-focused-task-exit-message={exitMessage} data-testid="exhibit-sprint-active">
       <header className="grid min-w-0 gap-4 border border-ink/15 border-t-2 border-t-coral bg-white p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start">
@@ -427,13 +431,11 @@ export function ExhibitSprint({
           </div>
           <p
             aria-live="off"
-            className={`rounded-md px-3 py-2 font-semibold tabular-nums ${secondsRemaining !== null && secondsRemaining <= 10 ? "bg-coral/10 text-coral" : "bg-paper text-ink"}`}
+            className={`rounded-md px-3 py-2 font-semibold tabular-nums ${timerColor}`}
             data-testid="exhibit-sprint-timer"
             role="timer"
           >
-            {secondsRemaining === null
-              ? t("No automatic expiry")
-              : t("{duration} remaining", { duration: formatTime(secondsRemaining, formatNumber) })}
+            {timerText}
           </p>
         </div>
       </header>
@@ -455,10 +457,20 @@ export function ExhibitSprint({
           )}
         </div>
 
-        <aside
+        <form
+          aria-label={t("Answer controls")}
+          onSubmit={(event) => {
+            event.preventDefault();
+            void submitCurrent(false);
+          }}
           className="grid h-fit min-w-0 grid-cols-[minmax(0,1fr)] gap-5 border border-ink/15 border-t-2 border-t-teal bg-white p-5 lg:sticky lg:top-6"
           data-testid="exhibit-sprint-response"
         >
+          {feedback === undefined && secondsRemaining !== null ? (
+            <p aria-hidden="true" className={`w-fit rounded-md px-2 py-1 text-sm font-semibold tabular-nums lg:hidden ${timerColor}`} data-testid="response-time-left">
+              {timerText}
+            </p>
+          ) : null}
           <ExhibitAnswerInput
             disabled={feedback !== undefined}
             name={`sprint-answer-${questionIndex}`}
@@ -471,8 +483,7 @@ export function ExhibitSprint({
             <button
               className="inline-flex min-h-11 items-center justify-center rounded-md bg-ink px-4 text-sm font-semibold text-white transition hover:bg-teal motion-reduce:transform-none active:scale-[0.98]"
               disabled={answerDraft.trim().length === 0}
-              onClick={() => void submitCurrent(false)}
-              type="button"
+              type="submit"
             >
               {t("Submit Answer")}
             </button>
@@ -521,7 +532,7 @@ export function ExhibitSprint({
               </button>
             </>
           ) : null}
-        </aside>
+        </form>
       </div>
     </section>
   );
@@ -567,12 +578,18 @@ function SprintFeedbackPanel({
   question: ExhibitQuestionSpec;
 }) {
   const { locale, t } = useI18n();
+  const status = useRef<HTMLElement>(null);
+  useEffect(() => {
+    status.current?.focus();
+  }, []);
 
   return (
     <section
       className={`grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 border-s-2 px-3 py-3 [overflow-wrap:anywhere] ${feedback.validation.isCorrect ? "border-teal bg-mint" : "border-coral bg-coral/10"}`}
       data-testid="exhibit-sprint-feedback"
+      ref={status}
       role="status"
+      tabIndex={-1}
     >
       <p className="text-sm font-semibold text-ink">{feedback.message}</p>
       <p className="text-sm text-ink/75">{t("Correct answer: {answer}", { answer: formatQuestionAnswer(question, locale) })}</p>

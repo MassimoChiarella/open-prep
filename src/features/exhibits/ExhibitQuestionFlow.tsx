@@ -177,10 +177,32 @@ export function ExhibitQuestionFlow({
           )}
         </div>
 
-        <aside
+        <form
           aria-label={t("Answer controls")}
           className="order-3 grid h-fit gap-5 border border-ink/15 border-t-2 border-t-teal bg-white p-4 lg:sticky lg:top-6 lg:col-start-2 lg:row-start-2 lg:p-5"
           data-testid="exhibit-answer-panel"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (saveStatus === "saving") return;
+            const revision = ++attemptRevision.current;
+            completedAtRef.current ??= new Date().toISOString();
+            void submitExhibitAttempt({
+              answerDraft,
+              completedAt: completedAtRef.current,
+              dataset: selectedDataset,
+              locale: answerLocale,
+              isCurrent: () => attemptRevision.current === revision,
+              question: selectedQuestion,
+              previousValidation: validationResult,
+              setAttemptStatus,
+              setSaveStatus,
+              setSolutionVisible,
+              setValidationResult,
+              startedAt: startedAtRef.current,
+              storageFactory,
+              t
+            });
+          }}
         >
           <ExhibitAnswerInput
             name={`exhibit-answer-${selectedQuestion.id}`}
@@ -202,28 +224,7 @@ export function ExhibitQuestionFlow({
             <button
               aria-disabled={saveStatus === "saving"}
               className="inline-flex min-h-11 items-center justify-center rounded-md bg-ink px-4 text-sm font-semibold text-white transition hover:bg-teal aria-disabled:cursor-wait aria-disabled:bg-ink/70 motion-reduce:transform-none active:scale-[0.98]"
-              onClick={() => {
-                if (saveStatus === "saving") return;
-                const revision = ++attemptRevision.current;
-                completedAtRef.current ??= new Date().toISOString();
-                void submitExhibitAttempt({
-                  answerDraft,
-                  completedAt: completedAtRef.current,
-                  dataset: selectedDataset,
-                  locale: answerLocale,
-                  isCurrent: () => attemptRevision.current === revision,
-                  question: selectedQuestion,
-                  previousValidation: validationResult,
-                  setAttemptStatus,
-                  setSaveStatus,
-                  setSolutionVisible,
-                  setValidationResult,
-                  startedAt: startedAtRef.current,
-                  storageFactory,
-                  t
-                });
-              }}
-              type="button"
+              type="submit"
             >
               {saveStatus === "saving" ? t("Saving...") : saveStatus === "error" && validationResult !== undefined ? t("Retry Save") : t("Submit Answer")}
             </button>
@@ -245,7 +246,7 @@ export function ExhibitQuestionFlow({
           ) : null}
 
           {solutionVisible ? <SolutionPanel question={selectedQuestion} /> : null}
-        </aside>
+        </form>
       </div>
     </section>
   );
