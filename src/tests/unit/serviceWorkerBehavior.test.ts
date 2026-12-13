@@ -133,6 +133,9 @@ describe("service worker cache lifecycle", () => {
     expect(await (await harness.dispatchFetch("/drills/index.txt?_rsc=next", "cors")).text()).toBe("cached /drills/index.txt");
     expect(fetchMock).not.toHaveBeenCalled();
     expect(await (await harness.match(currentCacheName, "/"))?.text()).toBe("cached /");
+    harness.failRuntimeCache("match");
+    expect((await harness.dispatchFetch("/drills/index.txt?_rsc=next", "cors")).status).toBe(503);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it.each([

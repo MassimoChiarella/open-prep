@@ -89,6 +89,7 @@ const STATIC_PREFIXES = ["/_next/static/", "/icons/"];
 // export rewrites, but only for payloads actually installed by this worker.
 const ROUTE_PAYLOADS = new Map();
 for (const pathname of PRECACHED_URLS) {
+  if (pathname.endsWith("/index.txt")) ROUTE_PAYLOADS.set(pathname, pathname);
   const start = pathname.indexOf("/__next.");
   if (start < 0 || !pathname.endsWith(".txt")) continue;
   const alias = pathname.slice(0, start + 1) + pathname.slice(start + 1).replaceAll("/", ".");
