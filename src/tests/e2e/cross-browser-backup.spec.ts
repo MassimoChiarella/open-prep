@@ -84,8 +84,11 @@ async function restoreAndVerify(browser: Browser, baseURL: string, backup: Buffe
     });
     const preview = page.getByTestId("complete-backup-restore-preview");
     await expect(preview).toBeVisible({ timeout: backupProcessingTimeout });
+    const restore = preview.getByRole("button", { name: "Restore Selected Sections", exact: true });
+    await expect(restore).toBeDisabled();
+    await expect(preview.getByRole("button", { name: "Cancel", exact: true })).toBeEnabled();
     await preview.locator('input[type="checkbox"]').check();
-    await preview.locator("button").click();
+    await restore.click();
 
     await expect(page).toHaveURL(new URL("/", baseURL).href, { timeout: backupProcessingTimeout });
 
