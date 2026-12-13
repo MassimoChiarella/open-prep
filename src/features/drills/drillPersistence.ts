@@ -54,6 +54,12 @@ export function orderedRetryTargets(session: DrillSession, questions: readonly Q
   return session.questionIds.flatMap((id) => retryMistakeId(byId.get(id)) ?? []);
 }
 
+/** A prior question's clock and draft metadata must not leak into the next save. */
+export function sessionFromStoredDrill(stored: StoredDrillSession): DrillSession {
+  const { activeQuestionStartedAt: _clock, draftKey: _key, questions: _queue, updatedAt: _updated, ...session } = stored;
+  return session;
+}
+
 export async function loadInProgressDrillSession(
   storage: AppStorage,
   draftKey: string,
@@ -86,15 +92,7 @@ export async function loadInProgressDrillSession(
       questionStartedAtMs: Date.parse(draft.activeQuestionStartedAt)
     }),
     questions: draft.questions,
-    session: {
-      id: draft.id,
-      startedAt: draft.startedAt,
-      endedAt: draft.endedAt,
-      settings: draft.settings,
-      questionIds: draft.questionIds,
-      responses: draft.responses,
-      score: draft.score
-    }
+    session: sessionFromStoredDrill(draft)
   };
 }
 

@@ -2,7 +2,7 @@ import type { DrillSession, Question } from "@/lib/domain";
 
 /** Historical sessions may predate embedded queues. Every available reference must still be unique. */
 export function sessionReferenceIssue(
-  session: Pick<DrillSession, "questionIds" | "responses">,
+  session: Pick<DrillSession, "questionIds" | "responses" | "retryQuestionId">,
   questions?: readonly Question[]
 ): "questions" | "responses" | undefined {
   if (!Array.isArray(session.questionIds)) return "questions";
@@ -19,5 +19,7 @@ export function sessionReferenceIssue(
     if (!ids.has(response?.questionId) || answered.has(response.questionId)) return "responses";
     answered.add(response.questionId);
   }
+  if (session.retryQuestionId !== undefined &&
+      session.retryQuestionId !== session.questionIds.find((id) => !answered.has(id))) return "questions";
   return undefined;
 }

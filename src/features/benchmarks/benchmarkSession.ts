@@ -62,9 +62,15 @@ export function buildBenchmarkSessionHref(
   return `/benchmark/session?${params.toString()}`;
 }
 
-export function buildBenchmarkSelectionHref(benchmarkId: BenchmarkId, questionPackId?: string): string {
+export function buildBenchmarkSelectionHref(
+  benchmarkId: BenchmarkId,
+  questionPackId?: string,
+  timingAccommodation?: TimingAccommodation
+): string {
   const params = new URLSearchParams({ benchmark: benchmarkId });
   if (questionPackId?.trim()) params.set("pack", questionPackId);
+  // A repeat should preserve an explicit standard run even with a remembered override.
+  if (timingAccommodation !== undefined) params.set("timingAccommodation", timingAccommodation);
   return `/benchmark?${params.toString()}`;
 }
 

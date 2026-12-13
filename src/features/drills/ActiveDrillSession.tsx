@@ -5,13 +5,15 @@ import { NumericAnswerInput } from "@/components/NumericAnswerInput";
 import { FormEvent, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { LocalSaveNotice } from "@/components/LocalSaveNotice";
+import { useUnsavedNavigationGuard } from "@/components/useUnsavedChangesGuard";
 import { submitAnswer } from "@/features/drills/answerSubmission";
 import {
   buildDrillDraftKey,
   loadInProgressDrillSession,
   orderedRetryTargets,
   persistCompletedDrillSession,
-  persistInProgressDrillSession
+  persistInProgressDrillSession,
+  sessionFromStoredDrill
 } from "@/features/drills/drillPersistence";
 import { InterviewMathScoreBreakdown } from "@/features/drills/InterviewMathScoreBreakdown";
 import {
@@ -101,7 +103,7 @@ const expectedUnitLabels: Partial<Record<UnitType, string>> = {
   percentage: "Percentage (%)"
 };
 
-function resumeSession(draft: DrillSession, questions: Question[]): DrillSession {
+function finishIfAnswered(draft: DrillSession, questions: Question[]): DrillSession {
   if (draft.score !== undefined || !isDrillSessionComplete(draft)) return draft;
   return completeDrillSession({
     session: draft,
@@ -142,10 +144,10 @@ export function ActiveDrillSession({
   const [draftLoadError, setDraftLoadError] = useState<"read" | "conflict">();
   const [draftLoadAttempt, setDraftLoadAttempt] = useState(0);
   const [draftSaveFailed, setDraftSaveFailed] = useState(false);
+  const [savedDraft, setSavedDraft] = useState<DrillSession>();
   const [writeConflict, setWriteConflict] = useState(false);
   const [recoveringConflict, setRecoveringConflict] = useState(false);
   const [conflictRecoveryFailed, setConflictRecoveryFailed] = useState(false);
-  const [retryQuestionIds, setRetryQuestionIds] = useState<Set<string>>(() => new Set());
   const [showHint, setShowHint] = useState(false);
   const [scratchpad, setScratchpad] = useState("");
   const [questionStartedAt, setQuestionStartedAt] = useState(() => Date.now());
@@ -183,6 +185,19 @@ export function ActiveDrillSession({
   const progress = useMemo(() => getDrillProgressSummary(session), [session]);
   const currentQuestion = getCurrentQuestion(session, questionQueue);
   const completedSession = session.score === undefined ? undefined : session;
+  // Older acknowledgements cannot clear the exit warning for a newer answer.
+  const savePending = !draftSaveFailed && (completedSession
+    ? saveStatus !== "saved" && saveStatus !== "error"
+    : savedDraft !== session && (session.responses.length > 0 || session.retryQuestionId !== undefined));
+  const exitMessage = savePending
+    ? t("Your answer is still saving. Leave anyway?")
+    : t("Leave this active session? Some recent progress could not be saved on this device.");
+  useUnsavedNavigationGuard({
+    isDirty: savePending || draftSaveFailed,
+    message: exitMessage,
+    // The focused task header already asks before leaving.
+    interceptLinks: false
+  });
   const completedSummary = useMemo(
     () =>
       completedSession?.score === undefined
@@ -208,7 +223,7 @@ export function ActiveDrillSession({
   const timerIsActive =
     draftLoaded &&
     !writeConflict &&
-    completedSession?.score === undefined &&
+    (completedSession === undefined || feedback?.recorded === true) &&
     (currentQuestion !== undefined
       ? session.settings.timeMode === "session" || feedback?.recorded !== true
       : session.settings.timeMode === "session" && feedback?.recorded === true && !timer.isExpired);
@@ -243,6 +258,7 @@ export function ActiveDrillSession({
 
   const recordCurrentQuestionTimeout = useCallback(
     (question: Question) => {
+      const timeTakenSeconds = timeoutSeconds(session.settings, timer.elapsedSeconds);
       const interviewMath = isInterviewMathQuestion(question, interviewMathMode)
         ? createInterviewMathSubmission(equationOptionId, interpretationOptionId, session.settings)
         : undefined;
@@ -253,19 +269,16 @@ export function ActiveDrillSession({
         question,
         rawInput: "",
         selectedUnit: selectedUnit || undefined,
-        timeTakenSeconds: timeoutSeconds(session.settings, timer.elapsedSeconds),
+        timeTakenSeconds,
+        submittedAt: new Date(questionStartedAt + timeTakenSeconds * 1000).toISOString(),
         timedOut: true
       });
-      const isComplete = isDrillSessionComplete(submitted.session);
-      const nextSession =
-        isComplete && session.settings.feedbackMode === "end_of_session"
-          ? completeDrillSession({ session: submitted.session, questions: questionQueue })
-          : submitted.session;
+      const nextSession = finishIfAnswered(submitted.session, questionQueue);
 
       setSession(nextSession);
 
       if (session.settings.feedbackMode === "end_of_session") {
-        if (!isComplete) prepareNextQuestion();
+        if (nextSession.score === undefined) prepareNextQuestion();
         return;
       }
 
@@ -285,6 +298,7 @@ export function ActiveDrillSession({
       locale,
       prepareNextQuestion,
       questionQueue,
+      questionStartedAt,
       selectedUnit,
       session,
       timer.elapsedSeconds
@@ -298,6 +312,7 @@ export function ActiveDrillSession({
         (queuedQuestion) => !answeredQuestionIds.has(queuedQuestion.id)
       );
       let nextSession = session;
+      const deadlineMs = sessionStartedAtMs + (getTimeLimitSeconds(session.settings) ?? 0) * 1000;
 
       for (const queuedQuestion of unansweredQuestions) {
         const isCurrentQuestion = feedback?.recorded !== true && queuedQuestion.id === question.id;
@@ -320,14 +335,16 @@ export function ActiveDrillSession({
           question: queuedQuestion,
           rawInput: "",
           timeTakenSeconds: isCurrentQuestion
-            ? elapsedSeconds(questionStartedAt, Math.min(Date.now(), sessionStartedAtMs + (getTimeLimitSeconds(session.settings) ?? 0) * 1000))
+            ? elapsedSeconds(questionStartedAt, deadlineMs)
             : 0,
+          submittedAt: new Date(deadlineMs).toISOString(),
           timedOut: true
         });
         nextSession = submitted.session;
       }
 
-      setSession(completeDrillSession({ session: nextSession, questions: questionQueue }));
+      setFeedback(undefined);
+      setSession(finishIfAnswered(nextSession, questionQueue));
     },
     [
       equationOptionId,
@@ -398,7 +415,8 @@ export function ActiveDrillSession({
         }
         const readyAt = Date.now();
         if (draft !== undefined) {
-          setSession(resumeSession(draft.session, draft.questions));
+          setSavedDraft(draft.session);
+          setSession(finishIfAnswered(draft.session, draft.questions));
           setQuestionQueue(draft.questions);
           setQuestionStartedAt(Number.isFinite(draft.questionStartedAtMs) ? draft.questionStartedAtMs! : readyAt);
         } else {
@@ -449,6 +467,7 @@ export function ActiveDrillSession({
             session,
             storage
           });
+          setSavedDraft(session);
           setDraftSaveFailed(false);
         } finally {
           storage.close();
@@ -506,7 +525,10 @@ export function ActiveDrillSession({
         });
     } catch {
       pendingSessionIds.current.delete(completedSession.id);
-      void Promise.resolve().then(() => setSaveStatus("error"));
+      void Promise.resolve().then(() => {
+        setDraftSaveFailed(true);
+        setSaveStatus("error");
+      });
     }
   }, [benchmarkId, completedSession, completedSummary, draftLoaded, flagWriteFailure, questionQueue, saveAttempt, storageFactory, writeConflict]);
 
@@ -577,10 +599,10 @@ export function ActiveDrillSession({
     const canRetry =
       session.settings.feedbackMode === "retry_first" &&
       !validation.isCorrect &&
-      !retryQuestionIds.has(currentQuestion.id);
+      session.retryQuestionId !== currentQuestion.id;
 
     if (canRetry) {
-      setRetryQuestionIds((current) => new Set(current).add(currentQuestion.id));
+      setSession({ ...session, retryQuestionId: currentQuestion.id });
       setFeedback({
         question: currentQuestion,
         rawInput: answer,
@@ -597,6 +619,7 @@ export function ActiveDrillSession({
       session,
       question: currentQuestion,
       rawInput: answer,
+      submittedAt: new Date(submittedAtMs).toISOString(),
       selectedUnit: submittedUnit,
       timeTakenSeconds
     });
@@ -608,7 +631,7 @@ export function ActiveDrillSession({
     const skippedAtMs = currentTimestampMs();
     const skipTimer = timerAt(skippedAtMs);
 
-    if (currentQuestion === undefined || feedback !== undefined || skipTimer.isExpired) {
+    if (currentQuestion === undefined || feedback?.recorded || skipTimer.isExpired) {
       if (skipTimer.isExpired) setNowMs(skippedAtMs);
       return;
     }
@@ -625,6 +648,7 @@ export function ActiveDrillSession({
       question: currentQuestion,
       rawInput: "",
       skipped: true,
+      submittedAt: new Date(skippedAtMs).toISOString(),
       selectedUnit: submittedUnit,
       timeTakenSeconds: elapsedSeconds(questionStartedAt, skippedAtMs)
     });
@@ -638,16 +662,13 @@ export function ActiveDrillSession({
     rawInput: string,
     submittedUnit: UnitType | undefined
   ) {
-    const isComplete = isDrillSessionComplete(submitted.session);
-    const nextSession =
-      isComplete && session.settings.feedbackMode === "end_of_session"
-        ? completeDrillSession({ session: submitted.session, questions: questionQueue })
-        : submitted.session;
+    // Commit the terminal answer now. Viewing feedback must never postpone credit.
+    const nextSession = finishIfAnswered(submitted.session, questionQueue);
 
     setSession(nextSession);
 
     if (session.settings.feedbackMode === "end_of_session") {
-      if (!isComplete) prepareNextQuestion();
+      if (nextSession.score === undefined) prepareNextQuestion();
       return;
     }
 
@@ -668,7 +689,8 @@ export function ActiveDrillSession({
       return;
     }
     if (isDrillSessionComplete(session)) {
-      setSession(completeDrillSession({ session, questions: questionQueue }));
+      if (saveStatus === "error") setSaveAttempt((current) => current + 1);
+      setFeedback(undefined);
       return;
     }
 
@@ -686,6 +708,22 @@ export function ActiveDrillSession({
       return;
     }
 
+    if (completedSession !== undefined) {
+      // The old attempt is immutable. A follow-up after its last answer is a fresh drill.
+      if (saveStatus !== "saved" || !writeToken.current) return;
+      writeToken.current = { generation: writeToken.current.generation, revision: 0, exists: false };
+      setSaveStatus("idle");
+      setQuestionQueue([similarQuestion]);
+      setSession({
+        id: `session-${crypto.randomUUID()}`,
+        startedAt: new Date().toISOString(),
+        questionIds: [similarQuestion.id],
+        settings: { ...session.settings, questionCount: 1 },
+        responses: []
+      });
+      prepareNextQuestion();
+      return;
+    }
     setQuestionQueue((current) => insertAfterQuestion(current, feedback.question.id, similarQuestion));
     setSession((current) => ({
       ...current,
@@ -704,7 +742,8 @@ export function ActiveDrillSession({
     try {
       await draftSavePromise.current;
       storage = storageFactory();
-      const id = copyLocal ? `session-${crypto.randomUUID()}` : session.id;
+      const prefix = session.id.startsWith("daily-workout-") ? "daily-workout" : "session";
+      const id = copyLocal ? `${prefix}-${crypto.randomUUID()}` : session.id;
       const saved = await storage.getDrillSession(id);
       if (!copyLocal && (saved.session === undefined || !saved.session.questions?.length ||
         sessionReferenceIssue(saved.session, saved.session.questions) !== undefined)) {
@@ -717,7 +756,9 @@ export function ActiveDrillSession({
         setSession((current) => ({ ...current, id }));
         setSaveStatus("idle");
       } else if (saved.session !== undefined) {
-        setSession(resumeSession(saved.session, saved.session.questions!));
+        const restored = sessionFromStoredDrill(saved.session);
+        setSavedDraft(restored);
+        setSession(finishIfAnswered(restored, saved.session.questions!));
         setQuestionQueue(saved.session.questions!);
         setFeedback(undefined);
         setAnswer("");
@@ -751,11 +792,20 @@ export function ActiveDrillSession({
     </section>
   ) : null;
 
-  if (completedSummary !== undefined) {
+  if (completedSummary !== undefined && feedback === undefined) {
     return (
       <main
         className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-4 py-8 sm:px-6 lg:px-8"
-        data-drill-save-state={saveStatus === "error" || draftSaveFailed ? "error" : "saved"}
+        data-drill-save-state={saveStatus === "error" || draftSaveFailed ? "error" : savePending ? "saving" : "saved"}
+        data-focused-task-exit-message={savePending ? exitMessage : undefined}
+        onClickCapture={(event) => {
+          if (!(savePending || draftSaveFailed) || event.button !== 0 || event.ctrlKey || event.metaKey ||
+              event.shiftKey || event.altKey || !(event.target instanceof Element) || !event.target.closest("a[href]")) return;
+          if (!window.confirm(exitMessage)) {
+            event.preventDefault();
+            event.stopPropagation();
+          }
+        }}
       >
         <SessionHeader
           eyebrow={t(sessionEyebrow)}
@@ -774,7 +824,11 @@ export function ActiveDrillSession({
             benchmarkId === undefined
               ? undefined
               : {
-                  href: buildBenchmarkSelectionHref(benchmarkId, completedSummary.settings.questionPackId),
+                  href: buildBenchmarkSelectionHref(
+                    benchmarkId,
+                    completedSummary.settings.questionPackId,
+                    completedSummary.settings.timingAccommodation
+                  ),
                   label: "Repeat Benchmark"
                 }
           }
@@ -843,7 +897,8 @@ export function ActiveDrillSession({
   return (
     <main
       className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-4 py-6 sm:px-6 sm:py-8 lg:px-8"
-      data-drill-save-state={draftSaveFailed || draftLoadError !== undefined ? "error" : "saved"}
+      data-drill-save-state={draftSaveFailed || draftLoadError !== undefined ? "error" : savePending ? "saving" : "saved"}
+      data-focused-task-exit-message={savePending ? exitMessage : undefined}
     >
       <SessionHeader
         eyebrow={t(sessionEyebrow)}
@@ -867,6 +922,9 @@ export function ActiveDrillSession({
           <p>{t(draftLoadError === "conflict"
             ? "Local data changed. Reload before saving new work."
             : "Could not read saved session history on this device.")}</p>
+          {draftLoadError === "read" ? (
+            <p>{t("Practice needs local storage to save answers. Allow site storage in this browser, then retry.")}</p>
+          ) : null}
           <button
             className="inline-flex min-h-11 items-center rounded-md border border-ink px-3 font-semibold"
             onClick={() => {
@@ -1050,7 +1108,7 @@ export function ActiveDrillSession({
                   />
                 )}
                 <div className="mt-3 flex min-h-11 flex-wrap gap-3">
-                  {feedback === undefined ? (
+                  {feedback?.recorded !== true ? (
                     <button
                       className="inline-flex min-h-11 w-full items-center justify-center rounded-md border border-ink/30 bg-white px-4 text-sm font-semibold text-ink transition hover:border-coral hover:bg-coral/10 hover:text-coral focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-coral focus-visible:ring-offset-2 sm:w-auto sm:min-w-24"
                       disabled={inputDisabled}
@@ -1094,7 +1152,8 @@ export function ActiveDrillSession({
             <FeedbackPanel
               feedback={feedback}
               onRetrySimilar={
-                feedback.recorded && similarQuestion !== undefined && !timer.isExpired ? handleRetrySimilar : undefined
+                feedback.recorded && similarQuestion !== undefined && !timer.isExpired &&
+                (completedSession === undefined || saveStatus === "saved") ? handleRetrySimilar : undefined
               }
             />
           ) : null}
@@ -1634,7 +1693,7 @@ function FeedbackPanel({
           <div className="rounded-md bg-white/80 px-3 py-2 text-sm text-ink">
             {t("Correct answer:")}{" "}
             <span className="font-semibold">
-              {formatAnswerValue(feedback.validation.correctValue, feedback.question.answer.unit, locale)}
+              {formatAnswerValue(feedback.validation.correctValue, feedback.question.answer.unit, locale, feedback.question.answer.tolerance)}
             </span>
           </div>
         )}

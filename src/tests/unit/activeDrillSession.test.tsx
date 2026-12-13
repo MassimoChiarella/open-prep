@@ -273,7 +273,17 @@ describe("ActiveDrillSession", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Submit" }));
 
-    fireEvent.click(await screen.findByRole("button", { name: "Retry Save" }));
+    const retry = await screen.findByRole("button", { name: "Retry Save" });
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    try {
+      for (const name of ["Repeat Drill", "View Progress"]) {
+        expect(fireEvent.click(screen.getByRole("link", { name }))).toBe(false);
+      }
+      expect(confirm).toHaveBeenCalledTimes(2);
+    } finally {
+      confirm.mockRestore();
+    }
+    fireEvent.click(retry);
 
     expect(await screen.findByText("Session saved on this device.")).toBeInTheDocument();
     await waitFor(async () => {
@@ -308,6 +318,50 @@ describe("ActiveDrillSession", () => {
     expect(within(saveStatus).queryByText("Saved on this device")).not.toBeInTheDocument();
   });
 
+  it("warns about a pending final answer before exit or reload, including during instant feedback", async () => {
+    const storage = new PendingCompletedSaveStorage();
+    const created = createDrillSession({
+      seed: "pending-feedback", settings: { feedbackMode: "instant", questionCount: 1, tags: ["addition"] }
+    });
+    const view = await renderRecoveredSession(
+      <ActiveDrillSession initialSession={created.session} questions={created.questions} storageFactory={() => storage} />
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Skip" }));
+    const unload = () => window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+    expect(screen.getByRole("main")).toHaveAttribute("data-focused-task-exit-message", "Your answer is still saving. Leave anyway?");
+    expect(unload()).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "View summary" }));
+    expect(unload()).toBe(false);
+    view.unmount();
+    expect(unload()).toBe(true);
+  });
+
+  it("guards a retry followed by Skip while both draft writes are outstanding", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const storage = new class extends MemoryAppStorage {
+      override async atomic<TResult>(options: AppStorageAtomicOptions, decide: (view: AppStorageAtomicView) => AppStorageAtomicDecision<TResult>) {
+        await gate;
+        return super.atomic(options, decide);
+      }
+    }();
+    const created = createDrillSession({
+      seed: "pending-retry", settings: { feedbackMode: "retry_first", questionCount: 2, tags: ["addition"] }
+    });
+    await renderRecoveredSession(
+      <ActiveDrillSession initialSession={created.session} questions={created.questions} storageFactory={() => storage} />
+    );
+    const unload = () => window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+    fireEvent.change(screen.getByLabelText("Answer"), { target: { value: "-99" } });
+    fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+    expect(unload()).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Skip" }));
+    expect(unload()).toBe(false);
+    await act(async () => release());
+    expect(unload()).toBe(true);
+    expect((await storage.get("drill_sessions", created.session.id))?.responses).toMatchObject([{ skipped: true }]);
+  });
+
   it("repeats a benchmark with its fixed identity and pack", async () => {
     const storage = new MemoryAppStorage();
     const created = createDrillSession({
@@ -338,7 +392,7 @@ describe("ActiveDrillSession", () => {
 
     expect(await screen.findByRole("link", { name: "Repeat Benchmark" })).toHaveAttribute(
       "href",
-      "/benchmark?benchmark=beginner&pack=pack-one"
+      "/benchmark?benchmark=beginner&pack=pack-one&timingAccommodation=standard"
     );
   });
 

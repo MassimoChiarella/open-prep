@@ -10,6 +10,100 @@ import { MemoryAppStorage } from "@/tests/unit/memoryAppStorage";
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.useRealTimers(); });
 
 describe("drill recovery and timing", () => {
+  it("remembers a consumed retry across reloads and still allows a skip on the next retry", async () => {
+    const storage = new MemoryAppStorage();
+    const created = createDrillSession({ seed: "retry-reload", settings: {
+      questionCount: 2, tags: ["addition"], feedbackMode: "retry_first", timeMode: "untimed"
+    } });
+    const open = () => render(<ActiveDrillSession initialSession={created.session} questions={created.questions} storageFactory={() => storage} />);
+    const submitMiss = async () => {
+      await waitFor(() => expect(screen.getByLabelText("Answer")).toBeEnabled());
+      fireEvent.change(screen.getByLabelText("Answer"), { target: { value: "-100000" } });
+      fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+    };
+    const initial = open();
+    await submitMiss();
+    expect(screen.getByTestId("active-feedback-panel")).toHaveTextContent("Try again");
+    await waitFor(async () => expect(await storage.get("drill_sessions", created.session.id)).toMatchObject({
+      retryQuestionId: created.questions[0].id, responses: []
+    }));
+    initial.unmount();
+    open();
+    await submitMiss();
+    expect(screen.getByTestId("active-feedback-panel")).toHaveTextContent("Needs review");
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    await submitMiss();
+    fireEvent.change(screen.getByLabelText("Answer"), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Skip" }));
+    await waitFor(async () => expect(await storage.getAll("responses")).toHaveLength(2));
+    const completed = await storage.get("drill_sessions", created.session.id);
+    expect(completed?.retryQuestionId).toBeUndefined();
+    expect(completed?.responses[1]).toMatchObject({ skipped: true, rawInput: "" });
+    expect(completed?.score).toBeDefined();
+    expect(screen.getByRole("button", { name: "View summary" })).toBeInTheDocument();
+  });
+
+  it("credits the final answer before midnight even when feedback stays open overnight", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-13T23:59:58Z"));
+    const storage = new MemoryAppStorage();
+    const created = createDrillSession({ seed: "overnight-credit", settings: {
+      questionCount: 1, tags: ["addition"], feedbackMode: "instant", timeMode: "session", totalSessionSeconds: 15
+    } });
+    await act(async () => { render(<ActiveDrillSession initialSession={created.session} questions={created.questions} storageFactory={() => storage} />); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(400); });
+    fireEvent.change(screen.getByLabelText("Answer"), { target: { value: "-100000" } });
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Submit" })));
+    const saved = await storage.get("drill_sessions", created.session.id);
+    expect(saved?.endedAt).toBe("2026-12-13T23:59:58.400Z");
+    expect(saved?.score).toBeDefined();
+    expect(await storage.getAll("mistake_notebook")).toHaveLength(1);
+    vi.setSystemTime(new Date("2026-12-14T00:20:00Z"));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "View summary" })));
+    expect(await storage.get("drill_sessions", created.session.id)).toEqual(saved);
+    expect(await storage.getAll("responses")).toHaveLength(1);
+  });
+
+  it("commits the final instant answer on immediate exit and starts a separate attempt on return", async () => {
+    const storage = new MemoryAppStorage();
+    const settings = { questionCount: 1, tags: ["addition" as const], feedbackMode: "instant" as const };
+    const open = async (startedAt: string) => {
+      const created = createDrillSession({ seed: "instant-exit", settings, startedAt });
+      const view = render(<ActiveDrillSession initialSession={created.session} questions={created.questions} storageFactory={() => storage} />);
+      await waitFor(() => expect(screen.getByLabelText("Answer")).toBeEnabled());
+      return { id: created.session.id, view };
+    };
+    const original = await open("2026-12-13T23:58:00Z");
+    fireEvent.click(screen.getByRole("button", { name: "Skip" }));
+    original.view.unmount();
+    await waitFor(async () => expect((await storage.get("drill_sessions", original.id))?.score).toBeDefined());
+    const reopened = await open("2026-12-14T00:15:00Z");
+    expect(reopened.id).not.toBe(original.id);
+    expect(screen.queryByTestId("active-feedback-panel")).not.toBeInTheDocument();
+    await waitFor(async () => expect(await storage.getAll("drill_sessions")).toHaveLength(2));
+    expect((await storage.get("drill_sessions", reopened.id))?.responses).toHaveLength(0);
+    expect(await storage.getAll("responses")).toHaveLength(1);
+    expect(await storage.getAll("mistake_notebook")).toHaveLength(1);
+  });
+
+  it("preserves the saved result when a similar question follows the last answer", async () => {
+    const storage = new MemoryAppStorage();
+    const created = createDrillSession({ seed: "similar-after-save", settings: {
+      questionCount: 1, tags: ["addition"], feedbackMode: "instant", timeMode: "untimed"
+    } });
+    render(<ActiveDrillSession initialSession={created.session} questions={created.questions} storageFactory={() => storage} />);
+    await waitFor(() => expect(screen.getByLabelText("Answer")).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "Skip" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Retry similar question" }));
+    expect(screen.getByTestId("active-session-progress")).toHaveTextContent("0 answered / 1 left");
+    expect(screen.getByTestId("active-question-prompt")).not.toHaveTextContent(created.questions[0].prompt);
+    fireEvent.click(screen.getByRole("button", { name: "Skip" }));
+    await waitFor(async () => expect(await storage.getAll("responses")).toHaveLength(2));
+    const sessions = await storage.getAll("drill_sessions");
+    expect(sessions).toHaveLength(2);
+    expect(sessions.every((session) => session.score && session.responses.length === 1)).toBe(true);
+  });
+
   it("blocks early answers and skips until the recovered session and its token are paired", async () => {
     const storage = new MemoryAppStorage();
     const settings = { questionCount: 2, tags: ["addition" as const], feedbackMode: "end_of_session" as const };
@@ -105,6 +199,7 @@ describe("drill recovery and timing", () => {
     const storageFactory = () => storage;
     render(<ActiveDrillSession initialSession={created.session} questions={created.questions} storageFactory={storageFactory} />);
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not read saved session history");
+    expect(screen.getByRole("alert")).toHaveTextContent("Allow site storage in this browser, then retry.");
     expect(screen.getByLabelText("Answer")).toBeDisabled();
     expect(await storage.getAll("drill_sessions")).toHaveLength(0);
 
@@ -188,5 +283,8 @@ describe("drill recovery and timing", () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(251); });
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
     expect((await storage.getAll("responses")).map((response) => response.timeTakenSeconds)).toEqual([10, 50]);
+    const saved = await storage.get("drill_sessions", created.session.id);
+    expect(saved?.endedAt).toBe(new Date(start.getTime() + 60_000).toISOString());
+    expect(saved?.responses[1].submittedAt).toBe(saved?.endedAt);
   });
 });

@@ -5,6 +5,26 @@ import { createDrillSession } from "@/features/drills/sessionFactory";
 import { MemoryAppStorage } from "@/tests/unit/memoryAppStorage";
 
 describe("conflicting drill views", () => {
+  it("drops the previous question clock after adopting a saved attempt from another tab", async () => {
+    const storage = new MemoryAppStorage();
+    const created = createDrillSession({ seed: "clock-conflict", settings: {
+      questionCount: 2, tags: ["addition"], feedbackMode: "instant", timeMode: "per_question", secondsPerQuestion: 30
+    } });
+    const open = () => within(render(<ActiveDrillSession initialSession={created.session} questions={created.questions} storageFactory={() => storage} />).container);
+    const left = open();
+    const read = () => storage.getDrillSession(created.session.id);
+    await waitFor(async () => expect((await read()).token.revision).toBe(1));
+    open();
+    await waitFor(async () => expect((await read()).token.revision).toBe(2));
+    expect((await read()).session?.activeQuestionStartedAt).toBeDefined();
+    fireEvent.click(left.getByRole("button", { name: "Skip" }));
+    const restore = await left.findByRole("button", { name: "View saved attempt" });
+    await act(async () => fireEvent.click(restore));
+    fireEvent.click(await left.findByRole("button", { name: "Skip" }));
+    await waitFor(async () => expect((await read()).session?.responses).toHaveLength(1));
+    expect((await read()).session?.activeQuestionStartedAt).toBeUndefined();
+  });
+
   it("finalizes a winning instant draft still on the last feedback screen", async () => {
     const storage = new MemoryAppStorage();
     const created = createDrillSession({ seed: "instant-conflict", settings: {

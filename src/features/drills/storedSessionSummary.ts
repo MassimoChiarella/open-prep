@@ -39,7 +39,9 @@ export async function loadStoredSessionSummaryDetail(
   return { generation, detail: {
     newBestLabels: labels,
     ...(benchmarkResult === undefined ? {} : { repeatHref: buildBenchmarkSelectionHref(
-      benchmarkResult.benchmarkId, /^question-pack:(?<packId>[^:]+):version:/.exec(benchmarkResult.benchmarkId)?.groups?.packId
+      benchmarkResult.benchmarkId,
+      /^question-pack:(?<packId>[^:]+):version:/.exec(benchmarkResult.benchmarkId)?.groups?.packId,
+      snapshot.settings.timingAccommodation
     ) }),
     snapshot
   } };

@@ -376,6 +376,8 @@ function isStoredDrillSession(value: Record<string, unknown>): boolean {
     isArrayOf(value.responses, isUserResponse) &&
     optional(value.score, isSessionScore) &&
     optional(value.draftKey, isString) &&
+    (value.retryQuestionId === undefined || (isNonEmptyString(value.retryQuestionId) &&
+      value.draftKey !== undefined && value.score === undefined && session.settings.feedbackMode === "retry_first")) &&
     optional(value.questions, (questions) => isArrayOf(questions, isQuestion)) &&
     isDateString(value.updatedAt) &&
     (value.draftKey === undefined || (Array.isArray(value.questions) && value.questions.length > 0)) &&
@@ -627,6 +629,7 @@ function isQuestion(value: unknown): boolean {
 
 function isAnswerSpec(value: unknown): boolean {
   return isRecord(value) && isFiniteNumber(value.value) && optional(value.currency, isBoolean) && optional(value.unit, (unit) => isOneOf(unit, unitTypes)) &&
+    optional(value.legacyWholePercent, (flag) => flag === true && (value.unit ?? "none") === "none") &&
     optional(value.tolerance, isTolerance) && optional(value.roundingRule, (rule) => isOneOf(rule, roundingRules)) &&
     optional(value.errorChecks, isAnswerErrorChecks);
 }

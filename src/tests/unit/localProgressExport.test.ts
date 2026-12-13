@@ -26,6 +26,27 @@ import {
 import { MemoryAppStorage } from "@/tests/unit/memoryAppStorage";
 
 describe("local progress export schema", () => {
+  it("accepts only an active retry on its first unanswered question and an explicit legacy percentage", () => {
+    const timestamp = "2026-12-13T00:00:00.000Z";
+    const imported = emptyProgressExport(timestamp);
+    const { questions, session } = createDrillSession({
+      seed: "retry", settings: { questionCount: 2, feedbackMode: "retry_first", tags: ["addition"] }
+    });
+    const draft = { ...session, draftKey: "test", questions, updatedAt: timestamp, retryQuestionId: questions[0].id };
+    imported.stores.drill_sessions.push(draft);
+    questions[0].answer = { value: 20, unit: "none", legacyWholePercent: true };
+    const status = () => validateLocalProgressImportPayload(imported).status;
+    expect(status()).toBe("valid");
+    draft.retryQuestionId = questions[1].id;
+    expect(status()).toBe("invalid");
+    draft.retryQuestionId = questions[0].id;
+    draft.settings.feedbackMode = "instant";
+    expect(status()).toBe("invalid");
+    draft.settings.feedbackMode = "retry_first";
+    Object.assign(questions[0].answer, { legacyWholePercent: "true" });
+    expect(status()).toBe("invalid");
+  });
+
   it("rejects a queue mismatch before replacement and identifies the draft in recovery", async () => {
     const storage = new MemoryAppStorage();
     const timestamp = "2026-12-12T00:00:00.000Z";

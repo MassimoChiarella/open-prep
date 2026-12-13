@@ -64,7 +64,7 @@ describe("whole-session feedback deadlines", () => {
     } });
     await act(async () => { render(<ActiveDrillSession initialSession={created.session} questions={created.questions} storageFactory={() => storage} />); });
     fireEvent.change(screen.getByLabelText("Answer"), { target: { value: "999999" } });
-    fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Submit" })));
     expect(screen.getByRole("button", { name: "Retry similar question" })).toBeEnabled();
     await act(async () => { await vi.advanceTimersByTimeAsync(4500); });
     expect(screen.getByRole("timer")).toHaveTextContent("0:00");
