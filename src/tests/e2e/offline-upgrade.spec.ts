@@ -59,6 +59,32 @@ for (const failInstall of [false, true]) {
             .filter((url) => url !== undefined);
         });
         expect(missingDependencies).toEqual([]);
+        // Old clients must resolve both spellings from v1 while v2 is waiting.
+        const second = await context.newPage();
+        const errors: string[] = [];
+        second.on("pageerror", (error) => errors.push(error.message));
+        await second.goto(fixture.origin);
+        const aliases = [
+          "/market-sizing/__next.market-sizing.__PAGE__.txt",
+          "/drills/session/__next.drills.session.__PAGE__.txt"
+        ];
+        for (const alias of aliases) {
+          const segment = await second.evaluate(async (path) =>
+            (await window.fetch(path + "?_rsc=changed")).text(), alias);
+          expect(segment).toContain("/_next/static/");
+          expect(segment).not.toContain("/upgrade-v2/");
+        }
+        const nav = second.getByTestId("primary-navigation");
+        for (const [link, heading] of [["Market Sizing", "Guided Market Sizing"], ["Drills", "Drill Selection"]]) {
+          await nav.getByRole("link", { name: link, exact: true }).click();
+          await expect(second.getByRole("heading", { name: heading, exact: true })).toBeVisible();
+        }
+        await second.goBack();
+        await expect(second.getByRole("heading", { name: "Guided Market Sizing" })).toBeVisible();
+        await second.goForward();
+        await expect(second.getByRole("heading", { name: "Drill Selection", exact: true })).toBeVisible();
+        expect(errors).toEqual([]);
+        await second.close();
       }
 
       await context.setOffline(true);
@@ -139,7 +165,9 @@ async function serveGenerations(failInstall: boolean) {
         response.writeHead(503).end("Simulated missing release dependency");
         return;
       }
-      let file = path.resolve(root, `.${pathname}`);
+      const mapped = pathname.replace(/\/__next\.([^/.]+)\.([^/]+)\.txt$/, (_, route: string, segments: string) =>
+        `/__next.${route}/${segments.replaceAll(".", "/")}.txt`);
+      let file = path.resolve(root, `.${mapped}`);
       if (file !== root && !file.startsWith(`${root}${path.sep}`)) throw new Error("Invalid fixture path");
       if ((await stat(file)).isDirectory()) file = path.join(file, "index.html");
       let contents = await readFile(file);
