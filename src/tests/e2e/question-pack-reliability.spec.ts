@@ -68,7 +68,7 @@ test("maximum-length imported prompt stays contained and renders HTML-looking te
   await expect(preview).toContainText(htmlLookingText);
   await expectImportedTextWasNotExecuted(page);
   await expectTargetsContainedAtWidths(page, [
-    preview.locator("p").filter({ hasText: maximumEnvelopeText.title }).first(),
+    preview.getByRole("heading", { name: `Ready to install: ${maximumEnvelopeText.title}`, exact: true }),
     preview.getByText(maximumEnvelopeText.description, { exact: true }),
     preview.getByText(maximumEnvelopeText.publisher, { exact: true }),
     preview.getByText(maximumEnvelopeText.license, { exact: true }),

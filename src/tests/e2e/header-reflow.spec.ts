@@ -12,6 +12,9 @@ for (const width of [320, 390, 844, 1280]) {
         route.request().method() === "HEAD" ? route.fulfill({ status: 200 }) : route.continue()
       );
       await page.goto("/settings/");
+      // Finish the real install before loading the locale chunk and dispatching
+      // status events. The final keyboard retry still uses the real worker.
+      await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
       const status = page.getByTestId("offline-status-indicator");
       await expect(status).toHaveAttribute("data-state", "online", { timeout: 15_000 });
       if (width >= 844) await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
