@@ -125,7 +125,9 @@ export function OfflineStatusIndicator() {
         aria-hidden="true"
         className={cx("h-2.5 w-2.5 shrink-0 rounded-full", uiStatusDots[tone])}
       />
-      {t(label)}
+      {state === "update-ready"
+        ? <span className="max-w-xs normal-case">{t(statusDescription(state))}</span>
+        : t(label)}
       {state === "update-failed" ? (
         <button
           className="font-semibold underline underline-offset-2"

@@ -107,7 +107,7 @@ describe("OfflineStatusIndicator", () => {
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Online"));
 
     fireEvent(window, new CustomEvent(serviceWorkerStatusEventName, { detail: "update-ready" }));
-    expect(screen.getByRole("status")).toHaveTextContent("Update ready");
+    expect(screen.getByRole("status")).toHaveTextContent("Update ready. Close every app tab when you are ready to apply it.");
     expect(screen.getByRole("status")).toHaveAccessibleName(/close every app tab/i);
   });
 
