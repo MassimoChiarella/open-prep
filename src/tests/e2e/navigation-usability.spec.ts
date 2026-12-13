@@ -27,12 +27,13 @@ test("@release-check More gives focus back and never covers the next action", as
 
 test("@release-check enlarged navigation labels fit their own controls across languages", async ({ page }) => {
   await page.goto("/");
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
   const nav = page.getByTestId("primary-navigation");
   await expect(nav).toBeVisible();
   for (const locale of locales) {
     await page.locator("header select").selectOption(locale);
     await expect(page.locator("html")).toHaveAttribute("lang", locale);
-    for (const width of [320, 390, 1280, 1680]) {
+    for (const width of [320, 390, 844, 1024, 1279, 1280, 1440, 1680]) {
       await page.setViewportSize({ width, height: 844 });
       const problems = await nav.evaluate(element => {
         const failures: string[] = [];
@@ -41,6 +42,7 @@ test("@release-check enlarged navigation labels fit their own controls across la
           const links = [...element.querySelectorAll<HTMLElement>("a, summary")].filter(link =>
             link.offsetWidth && !link.closest("details:not([open]) a"));
           if (![4, 10].includes(links.length)) failures.push("Missing destinations");
+          if (document.documentElement.scrollWidth > innerWidth + 1) failures.push(percent + "% page overflow");
           for (const link of links) {
             const label = document.createRange();
             label.selectNodeContents(link.querySelector("span")!);
