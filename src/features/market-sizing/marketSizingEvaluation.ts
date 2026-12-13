@@ -21,6 +21,7 @@ export interface MarketSizingAssumptionEvaluation {
   hasAssumptionRange: boolean;
   message: string;
   normalizedValue?: number;
+  barePercentage?: boolean;
   rawValue?: MarketSizingStepRawValue;
   status: MarketSizingAssumptionStatus;
   stepId: string;
@@ -292,6 +293,8 @@ function evaluateMarketSizingStep(
     message: inRange ? "In range." : "Outside range.",
     hasAssumptionRange: step.assumptionRange !== undefined,
     normalizedValue: parsed.value,
+    ...(step.inputKind === "percentage" && parsed.unitHint === undefined && parsed.scaleHint === undefined
+      ? { barePercentage: true } : {}),
     rawValue,
     status: inRange ? "in_range" : "out_of_range",
     stepId: step.id,

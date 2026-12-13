@@ -3,7 +3,7 @@
 import { NumericAnswerInput } from "@/components/NumericAnswerInput";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 
 import { EmptyState } from "@/components/EmptyState";
 import { LocalSaveNotice } from "@/components/LocalSaveNotice";
@@ -24,7 +24,7 @@ import { formatLabel } from "@/lib/format";
 import { formatRoundingRule } from "@/lib/rounding";
 import { createIndexedDbAppStorage } from "@/lib/storage/indexedDbAppStorage";
 import type { AppStorage } from "@/lib/storage/appStorageTypes";
-import { maxStoredStringLength } from "@/lib/validation/inputLimits";
+import { maxNumericInputLength, maxStoredStringLength } from "@/lib/validation/inputLimits";
 
 interface MarketSizingGuidedFormProps {
   storageFactory?: () => AppStorage;
@@ -150,6 +150,17 @@ export function MarketSizingGuidedForm({
     setSaveStatus("idle");
   }
 
+  function updateStep(step: MarketSizingInputStep, value: StepValue, inputLocale: string = locale) {
+    updateDraft((current) => ({
+      ...current,
+      stepLocales: {
+        ...current.stepLocales,
+        [step.id]: step.inputKind === "integer" || step.inputKind === "number" ? "en" : inputLocale
+      },
+      stepValues: { ...current.stepValues, [step.id]: value }
+    }));
+  }
+
   function updateAnswerTolerance(checked: boolean) {
     attemptRevision.current += 1;
     pendingAttempt.current = undefined;
@@ -238,7 +249,7 @@ export function MarketSizingGuidedForm({
           onSubmit={(event) => {
             event.preventDefault();
 
-            if (activeStage !== 3 || saveStatus === "saving" || noteTooLong) {
+            if (activeStage !== 3 || saveStatus === "saving" || saveStatus === "saved" || noteTooLong) {
               return;
             }
 
@@ -299,25 +310,22 @@ export function MarketSizingGuidedForm({
 
               <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
                 {selectedTemplate.inputSteps.map((step) => (
-                  <MarketSizingStepField
-                    key={step.id}
-                    onChange={(value) =>
-                      updateDraft((current) => ({
-                        ...current,
-                        stepLocales: {
-                          ...current.stepLocales,
-                          [step.id]: step.inputKind === "integer" || step.inputKind === "number" ? "en" : locale
-                        },
-                        stepValues: {
-                          ...current.stepValues,
-                          [step.id]: value
-                        }
-                      }))
-                    }
-                    evaluation={assumptionEvaluationByStepId.get(step.id)}
-                    step={step}
-                    value={draft.stepValues[step.id]}
-                  />
+                  <Fragment key={step.id}>
+                    <MarketSizingStepField
+                      onChange={(value) => updateStep(step, value)}
+                      evaluation={assumptionEvaluationByStepId.get(step.id)}
+                      step={step}
+                      value={draft.stepValues[step.id]}
+                    />
+                    {assumptionEvaluationByStepId.get(step.id)?.barePercentage ? (
+                      <AddUnitButton
+                        inputId={`market-sizing-percentage-${step.id}`}
+                        onApply={(value) => updateStep(step, value, draft.stepLocales?.[step.id])}
+                        unit="percentage"
+                        value={stringValue(draft.stepValues[step.id])}
+                      />
+                    ) : null}
+                  </Fragment>
                 ))}
               </div>
 
@@ -376,6 +384,7 @@ export function MarketSizingGuidedForm({
                       : "market-sizing-rounding"
                   }
                   className="h-11 w-full min-w-0 rounded-md border border-ink/50 bg-white px-3 text-base text-ink outline-none transition placeholder:text-ink/65 focus:border-teal"
+                  id="market-sizing-final-answer"
                   inputMode="decimal"
                   onChange={(event) => {
                     const finalAnswer = event.currentTarget.value;
@@ -387,6 +396,14 @@ export function MarketSizingGuidedForm({
                   value={draft.finalAnswer}
                 />
               </label>
+              {evaluation?.finalAnswer.normalizedValue !== undefined ? (
+                <FinalAnswerPreview
+                  answer={evaluation.finalAnswer}
+                  expectedUnit={selectedTemplate.outputUnit}
+                  onApply={(finalAnswer) => updateDraft((current) => ({ ...current, finalAnswer }))}
+                  value={draft.finalAnswer}
+                />
+              ) : null}
               <p className="text-sm text-ink/80" id="market-sizing-rounding">
                 {t("Rounding")}: {t(formatRoundingRule(
                   marketSizingRoundingRule(selectedTemplate, evaluation?.calculatedValue), selectedTemplate.outputUnit
@@ -481,12 +498,12 @@ export function MarketSizingGuidedForm({
                   {t("Back to Final Answer")}
                 </button>
                 <button
-                  aria-disabled={saveStatus === "saving" || noteTooLong}
+                  aria-disabled={saveStatus === "saving" || saveStatus === "saved" || noteTooLong}
                   disabled={noteTooLong}
-                  className="inline-flex min-h-11 items-center justify-center rounded-md bg-teal px-4 text-sm font-semibold text-white transition hover:bg-ink aria-disabled:cursor-wait aria-disabled:bg-ink/70"
+                  className="inline-flex min-h-11 items-center justify-center rounded-md bg-teal px-4 text-sm font-semibold text-white transition hover:bg-ink aria-disabled:cursor-not-allowed aria-disabled:bg-ink/70"
                   type="submit"
                 >
-                  {saveStatus === "saving" ? t("Saving...") : saveStatus === "error" ? t("Retry Save") : hasScored ? t("Score Again") : t("Score Draft")}
+                  {saveStatus === "saving" ? t("Saving...") : saveStatus === "error" ? t("Retry Save") : saveStatus === "saved" ? t("Saved on this device") : t("Score Draft")}
                 </button>
                 <button
                   className="inline-flex min-h-11 items-center justify-center rounded-md border border-ink/50 px-4 text-sm font-semibold text-ink transition hover:border-teal"
@@ -729,6 +746,8 @@ function AssumptionRangeFeedback({
   step: MarketSizingInputStep;
 }) {
   const { formatNumber, formatPercent, t } = useI18n();
+  const displayUnit = step.inputKind === "percentage" || step.inputKind === "currency"
+    ? step.inputKind : step.unit ?? step.assumptionRange?.unit;
 
   return (
     <div
@@ -750,7 +769,7 @@ function AssumptionRangeFeedback({
           <span>
             {t("Entered:")}{" "}
             <span className="font-semibold text-ink/75">
-              {formatRangeValue(evaluation.normalizedValue, step.unit ?? step.assumptionRange?.unit, formatNumber, formatPercent, t)}
+              {formatRangeValue(evaluation.normalizedValue, displayUnit, formatNumber, formatPercent, t)}
             </span>
           </span>
         ) : null}
@@ -793,6 +812,59 @@ function CalculationPanel({
           })}
         </dl>
       </div>
+    </div>
+  );
+}
+
+function AddUnitButton({ inputId, onApply, unit, value }: {
+  inputId: string;
+  onApply: (value: string) => void;
+  unit: UnitType;
+  value: string;
+}) {
+  const { t } = useI18n();
+  const symbol = unit === "percentage" ? "%" : unit === "currency" ? "$" : undefined;
+  const suffix = unit === "percentage_points" ? "pp" : unit;
+  // Insert the same token a hardware keyboard would enter so grading, review and storage agree.
+  const withUnit = unit === "currency" ? `$${value.trim()}` : `${value.trim()}${symbol ?? ` ${suffix}`}`;
+  if (unit === "none" || withUnit.length > maxNumericInputLength) return null;
+  return (
+    <div className="flex min-w-0 flex-wrap items-center gap-3 text-sm [overflow-wrap:anywhere]">
+      <button
+        aria-controls={inputId}
+        className="min-h-11 rounded-md border border-ink/50 px-3 font-semibold text-ink hover:border-teal"
+        onClick={() => {
+          onApply(withUnit);
+          document.getElementById(inputId)?.focus();
+        }}
+        type="button"
+      >
+        {t("Add {unit}", { unit: symbol ?? t(formatUnit(unit)) })}
+      </button>
+      {unit === "percentage" ? <span>{t("60% or 0.6")}</span> : null}
+    </div>
+  );
+}
+
+function FinalAnswerPreview({ answer, expectedUnit, onApply, value }: {
+  answer: MarketSizingEvaluation["finalAnswer"];
+  expectedUnit: UnitType;
+  onApply: (value: string) => void;
+  value: string;
+}) {
+  const { formatNumber, formatPercent, t } = useI18n();
+  const status = answer.validation?.unitStatus;
+  const unit = status === "compatible" && expectedUnit !== "none" ? expectedUnit : undefined;
+  if (answer.normalizedValue === undefined) return null;
+  return (
+    <div className="grid gap-2 text-sm text-ink/80 [overflow-wrap:anywhere]">
+      <p aria-live="polite">
+        {t("Entered:")} <bdi>{formatRangeValue(answer.normalizedValue, unit, formatNumber, formatPercent, t)}</bdi>
+        {status === "omitted" && expectedUnit !== "none" ? ` · ${t("No unit")}` : null}
+      </p>
+      {status === "omitted" ? (
+        <AddUnitButton inputId="market-sizing-final-answer" onApply={onApply} unit={expectedUnit} value={value} />
+      ) : null}
     </div>
   );
 }
@@ -1007,6 +1079,7 @@ function fieldForStep(
       className={className}
       inputMode="decimal"
       onChange={(event) => onChange(event.currentTarget.value)}
+      id={step.inputKind === "percentage" ? `market-sizing-percentage-${step.id}` : undefined}
       placeholder={step.inputKind === "percentage" ? t("60% or 0.6") : t("$50")}
       type="text"
       value={stringValue(value)}

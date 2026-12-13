@@ -196,7 +196,9 @@ test("a keyboard user completes every market-sizing stage without repeated entry
 
   await expect(page.getByTestId("market-sizing-score-summary")).toContainText("100% complete");
   await expect(page.getByRole("status").filter({ hasText: /saved on this device/i })).toBeVisible();
-  await expectKeyboardFocus(page.getByRole("button", { name: "Score Again" }));
+  const saved = page.getByRole("button", { name: "Saved on this device" });
+  await expectKeyboardFocus(saved);
+  await expect(saved).toHaveAttribute("aria-disabled", "true");
 });
 
 test("a keyboard submission focuses the structure review heading", { tag: "@browser-smoke" }, async ({ page }) => {

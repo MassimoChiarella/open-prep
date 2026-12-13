@@ -14,6 +14,44 @@ afterEach(() => {
 });
 
 describe("MarketSizingGuidedForm", () => {
+  it("adds explicit units without inferring them and prevents duplicate scoring of the same estimate", async () => {
+    const storage = new MemoryAppStorage();
+    render(<MarketSizingGuidedForm storageFactory={() => storage} templates={marketSizingTemplates} />);
+    completeCoffeeAssumptions();
+    const percent = screen.getByLabelText("Percent who buy prepared coffee");
+    fireEvent.change(percent, { target: { value: "60" } });
+    const range = screen.getByTestId("market-sizing-range-coffee_drinker_rate");
+    expect(range).toHaveTextContent("Entered: 6,000%");
+    fireEvent.click(screen.getByRole("button", { name: "Add %" }));
+    expect(percent).toHaveFocus();
+    expect(percent).toHaveValue("60%");
+    expect(range).toHaveTextContent("Entered: 60%");
+    expect(screen.queryByRole("button", { name: "Add %" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Continue to Calculation" }));
+    fireEvent.click(screen.getByRole("button", { name: "Continue to Final Answer" }));
+    const answer = screen.getByLabelText("Final answer (Currency)");
+    fireEvent.change(answer, { target: { value: "2628000000" } });
+    expect(screen.getByText(/No unit/)).toHaveTextContent("2,628,000,000");
+    fireEvent.click(screen.getByRole("button", { name: "Add $" }));
+    expect(answer).toHaveFocus();
+    expect(answer).toHaveValue("$2628000000");
+    expect(screen.getByText("Entered:")).toHaveTextContent("$2,628,000,000");
+    fireEvent.click(screen.getByRole("button", { name: "Submit Answer" }));
+    fireEvent.change(screen.getByLabelText("Interpretation"), { target: { value: "plausible" } });
+    const score = screen.getByRole("button", { name: "Score Draft" });
+    const writes = vi.spyOn(storage, "put");
+    fireEvent.click(score);
+    await screen.findByText("Score 100/100 saved on this device.");
+    expect(score).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(score);
+    fireEvent.submit(score.closest("form")!);
+    expect(writes).toHaveBeenCalledOnce();
+    expect(storage.peekAll("market_sizing_attempts")).toEqual([
+      expect.objectContaining({ finalAnswer: "$2628000000", score: 100 })
+    ]);
+  });
+
   it("shows the entered precision near a range boundary and the applicable rounding before submission", () => {
     render(<MarketSizingGuidedForm templates={marketSizingTemplates} />);
     completeCoffeeAssumptions();

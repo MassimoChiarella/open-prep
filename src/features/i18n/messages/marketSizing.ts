@@ -51,6 +51,14 @@ const hi = { "Guided Market Sizing": "निर्देशित बाज़�
 
 
 export const marketSizingMessages = {
-  en: {}, es, fr, de, pt,
-  "zh-Hans": zhHans, "zh-Hant": zhHant, ja, ar, hi
+  en: {},
+  es: { ...es, "Add {unit}": "Añadir {unit}" },
+  fr: { ...fr, "Add {unit}": "Ajouter {unit}" },
+  de: { ...de, "Add {unit}": "{unit} hinzufügen" },
+  pt: { ...pt, "Add {unit}": "Adicionar {unit}" },
+  "zh-Hans": { ...zhHans, "Add {unit}": "添加{unit}" },
+  "zh-Hant": { ...zhHant, "Add {unit}": "加入{unit}" },
+  ja: { ...ja, "Add {unit}": "{unit}を追加" },
+  ar: { ...ar, "Add {unit}": "إضافة {unit}" },
+  hi: { ...hi, "Add {unit}": "{unit} जोड़ें" }
 } satisfies PartialMessageCatalog;
