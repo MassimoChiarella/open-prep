@@ -135,6 +135,22 @@ describe("service worker cache lifecycle", () => {
     expect(await (await harness.match(currentCacheName, "/"))?.text()).toBe("cached /");
   });
 
+  it.each([
+    ["/market-sizing/__next.market-sizing/__PAGE__.txt", "/market-sizing/__next.market-sizing.__PAGE__.txt"],
+    ["/drills/session/__next.drills/session/__PAGE__.txt", "/drills/session/__next.drills.session.__PAGE__.txt"]
+  ])("pins the dotted router alias for %s to the active generation", async (canonical, alias) => {
+    const network = vi.fn().mockResolvedValue(new Response("incompatible next release"));
+    const harness = createHarness({ fetch: network, precacheDependencies: [canonical] });
+    await harness.dispatchLifetimeEvent("install");
+    await harness.put(currentCacheName, alias, new Response("stale alias"));
+    for (const url of [alias, alias + "?_rsc=next", canonical + "?_rsc=other"]) {
+      expect(await (await harness.dispatchFetch(url, "cors")).text()).toBe("cached " + canonical);
+    }
+    harness.failRuntimeCache("match");
+    expect((await harness.dispatchFetch(alias, "cors")).status).toBe(503);
+    expect(network).not.toHaveBeenCalled();
+  });
+
   it("requires lazy dependencies before marking an update ready", async () => {
     const lazyUrl = "/_next/static/chunks/lazy-exhibit.js";
     const harness = createHarness({ precacheDependencies: [lazyUrl], failPrecacheUrl: lazyUrl });

@@ -85,6 +85,16 @@ const PRECACHED_URLS = [
 ];
 
 const STATIC_PREFIXES = ["/_next/static/", "/icons/"];
+// Next requests a dotted alias for each nested route segment. Mirror the
+// export rewrites, but only for payloads actually installed by this worker.
+const ROUTE_PAYLOADS = new Map();
+for (const pathname of PRECACHED_URLS) {
+  const start = pathname.indexOf("/__next.");
+  if (start < 0 || !pathname.endsWith(".txt")) continue;
+  const alias = pathname.slice(0, start + 1) + pathname.slice(start + 1).replaceAll("/", ".");
+  ROUTE_PAYLOADS.set(alias, pathname);
+  ROUTE_PAYLOADS.set(pathname, pathname);
+}
 
 self.addEventListener("install", (event) => {
   event.waitUntil(installStaticCache());
@@ -136,11 +146,6 @@ self.addEventListener("fetch", (event) => {
 
   if (isStaticRscPayload(request, url)) {
     event.respondWith(staleWhileRevalidate(event, request, normalizedCacheKey(request)));
-    return;
-  }
-
-  if (PRECACHED_URLS.includes(url.pathname)) {
-    event.respondWith(staleWhileRevalidate(event, request, normalizedCacheKey(request)));
   }
 });
 
@@ -161,6 +166,7 @@ function normalizedCacheKey(request, navigation = false) {
   const url = new URL(request.url);
   url.search = "";
   url.hash = "";
+  if (!navigation) url.pathname = ROUTE_PAYLOADS.get(url.pathname) ?? url.pathname;
 
   if (navigation) {
     if (url.pathname.endsWith("/index.html")) url.pathname = url.pathname.slice(0, -"index.html".length);
@@ -247,6 +253,9 @@ async function cacheFirst(request, cacheKey) {
     return cached;
   }
 
+  // A missing page segment must fall back to document navigation. Asking the
+  // server for it can import a different release's modules into this client.
+  if (ROUTE_PAYLOADS.has(new URL(cacheKey).pathname)) return offlineFallback(request);
   const response = await fetch(request);
   await putIfCacheable(STATIC_CACHE, cacheKey, response.clone());
   return response;
